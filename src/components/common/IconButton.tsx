@@ -1,6 +1,7 @@
 import React from 'react';
 
 interface IconButtonProps {
+  id?: string;
   icon: string; // FontAwesome icon class, e.g. 'fas fa-play'
   onClick?: (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => void;
   title?: string;
@@ -9,6 +10,7 @@ interface IconButtonProps {
 }
 
 export const IconButton: React.FC<IconButtonProps> = ({
+  id,
   icon,
   onClick,
   title,
@@ -16,6 +18,7 @@ export const IconButton: React.FC<IconButtonProps> = ({
   color,
 }) => (
   <button
+    id={id}
     type="button"
     onClick={onClick}
     title={title}

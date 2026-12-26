@@ -10,7 +10,7 @@ This contract states what the launch surface and drum workbench must keep. Autom
 ## 1. Header and navigation
 
 - One horizontal application header with one brand (`.studio-shell-brand`). There is no sidebar and no second brand header.
-- One navigation landmark, **Workspace:** Overview · Library · Transfer, all on one row at desktop. No Tools row or Create navigation tab. Guided setup remains accessible through card links and the existing create route.
+- One navigation landmark, **Workspace:** Overview · Library · Copy to OP-XY, all on one row at desktop. No Tools row or Create navigation tab.
 - Outside Overview, a compact noninteractive "Studio / …" breadcrumb remains below the header to identify the current editor or page. Overview uses its current navigation item and heading.
 - At narrow widths primary navigation scrolls horizontally; Help and current location remain visible.
 
@@ -19,45 +19,35 @@ This contract states what the launch surface and drum workbench must keep. Autom
 | Route | Shows |
 | --- | --- |
 | `#/studio/overview` (default) | Unified launch surface |
-| `#/studio/create` | Guided setup chooser: "What would you like to make?" → source → setup |
+| `#/studio/source` | The three sources of a playable instrument |
 | `#/studio/drum`, `#/studio/multisample`, `#/studio/library` | Editors and Library |
-| `#/studio/transfer` | Back up or transfer |
-| `#/studio/devices` (legacy) | Falls back to Overview |
+| `#/studio/transfer` | Copy to OP-XY: the four steps, Back up project and Open project |
+| `#/studio/create`, `#/studio/setup`, `#/studio/devices` (gone) | Overview, and the address changes to `#/studio/overview` |
 
 ## 3. Unified launch surface (Overview)
 
 The hierarchy runs top to bottom:
 
 1. The h1 "What are you working on?" with a local-storage note.
-2. One row of four equal task modules on wide screens; two columns at 641–1050px and one column at ≤640px.
-3. The secondary shortcuts.
-4. A local-save footer line.
+2. One row of three equal task modules; one column at ≤640px, and wherever the surface is narrower than 44rem.
 
-- **Modules**, in order: Multisample a synth · Sample a sound · Build a drum kit · Record OP-XY tracks.
-  - Each is an `article` with an h2, a diagram, a footer status and one bordered call to action. The first three retain subordinate Setup guide links; the recording card opens its existing guided recorder.
-  - At desktop the four share a top edge (±2px), width (±4px) and height (±2px).
+- **Modules**, in order: Drum kit · Playable instrument · OP-XY tracks.
+  - Each is an `article` with an h2, a diagram, a footer status and one bordered call to action. Nothing else on the page starts something, so each action is there once.
+  - At desktop the three share a top edge (±2px), width (±4px) and height (±2px).
 - **Diagrams** are SVG `role="img"` elements with descriptive names. Each is at least 96px tall, fills at least 85% of its module's width and takes at least 30% of its module's height.
-  - **Note range:** a vertical keyboard plus 24 zone columns. Loaded zones are filled cyan from project data.
-  - **Capture:** a waveform spanning most of the diagram width, a dotted review marker intersecting its fading tail, and a baseline. REVIEW remains legible above/right of the marker.
-  - **Pad illustration:** six colored percussion pictograms in two rows × three columns, aligned with the left edge of its heading and occupying nearly the diagram width. No slot numbers or live-state claims. The actual editor retains 24 slots and the footer independently reports its real loaded count.
+  - **Note range:** a vertical keyboard plus 24 columns, one for each recording there is room for. Loaded ones are filled cyan from project data.
+  - **Pad illustration:** six colored percussion pictograms in two rows × three columns, aligned with the left edge of its heading and occupying nearly the diagram width. No slot numbers or live-state claims. The actual editor has 24 pads and the footer independently reports its real loaded count.
   - **Track recording:** eight separate schematic audio lanes and a dashed marker. It illustrates the workflow without implying recording is active.
-  - Live loaded counts and note zones reflect project data. Capture and drum artwork are clearly identified workflow illustrations, not live state.
+  - Live loaded counts and the note range reflect project data. Track and drum artwork are clearly identified workflow illustrations, not live state.
 - **Calls to action:**
   - **Open recorder** (accessible name "Record OP-XY tracks") opens the existing guarded, lazy-loaded recorder; no audio/MIDI permission request until explicitly enabled inside it.
-  - **Open kit** opens the drum editor directly, with no setup step and no dialog.
-  - **Open capture** opens the multisample editor with guided Record takes.
-  - **Open sampler** opens the multisample editor with manual Record takes (capture mode is focused).
-  - **Setup guide: …** links (subordinate, optional) open the existing guided setup at the matching step.
-  - Inside the drum editor, the optional **Kit setup guide** disclosure carries the same drum steps.
-- **Secondary shortcuts:** "Open library …" and "Back up or transfer …" sit side by side below the module row and stay under 96px tall at 1440px.
+  - **Open kit** opens the drum kit; an empty one shows its sources.
+  - **Choose a source** opens the three sources of an instrument: Audio files, Record an instrument, Record one sound. Each goes straight on. With recordings in the project the button reads **Open instrument** and opens the editor.
 - **Compactness:** the whole launch surface fits in a 1440×1000 viewport.
 - **Keyboard:** from the focused h1, Tab visits the controls in this order:
-  1. Setup guide (multisample), then Open capture
-  2. Setup guide (sample), then Open sampler
-  3. Setup guide (drum), then Open kit
-  4. Record OP-XY tracks
-  5. Open library
-  6. Back up or transfer
+  1. Open kit
+  2. Choose a source
+  3. Record OP-XY tracks
 
   Every stop shows a focus outline, and Enter activates.
 - **Narrow (390px):** modules stack in one column. Every launch button is at least 44px tall and inside the viewport. Footer status text is never clipped. There is no horizontal overflow.

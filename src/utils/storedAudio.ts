@@ -7,6 +7,10 @@ const HEADER = 24;
 const MAGIC = 0x5341504f;
 const MAX_BYTES = 512 * 1024 * 1024;
 const encodedAudio = new WeakMap<AudioBuffer, Blob>();
+const checkedAudio = new WeakSet<Blob>();
+
+/** Says that every value of stored audio was checked just now, so that opening it does not do it again. */
+export const markStoredAudioChecked = (blob: Blob) => void checkedAudio.add(blob);
 
 function validateDimensions(channels: number, length: number, rate: number, bytes?: number) {
   const size = HEADER + channels * length * 4;
@@ -56,6 +60,9 @@ export function encodeStoredAudio(audio: AudioBuffer): Blob {
   return blob;
 }
 
+/** Lets go of the encoded copy of audio that will not be stored again. */
+export const forgetStoredAudio = (audio: AudioBuffer) => void encodedAudio.delete(audio);
+
 /** New payloads never pass through device-rate decoding. Legacy JSON/audio remain readable. */
 export async function decodeStoredAudio(
   blob: Blob,
@@ -80,10 +87,10 @@ export async function decodeStoredAudio(
       sampleRate = view.getFloat64(16, true);
     validateDimensions(channels, length, sampleRate, bytes.byteLength);
     // Validate before allocation so malformed payloads never allocate a huge AudioBuffer.
-    for (let offset = HEADER; offset < bytes.byteLength; offset += 4) {
-      if (!Number.isFinite(view.getFloat32(offset, true)))
-        throw new Error('Audio contains a non-finite sample');
-    }
+    if (!checkedAudio.has(blob))
+      for (let offset = HEADER; offset < bytes.byteLength; offset += 4)
+        if (!Number.isFinite(view.getFloat32(offset, true)))
+          throw new Error('Audio contains a non-finite sample');
     const audio = new AudioBuffer({ numberOfChannels: channels, length, sampleRate });
     let offset = HEADER;
     for (let c = 0; c < channels; c++) {

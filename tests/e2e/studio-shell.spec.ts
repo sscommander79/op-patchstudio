@@ -1,4 +1,5 @@
 import { expect, test } from './control-audit-test';
+import { instrumentSource, recordDrumSound, openWorkspace } from './workspace-actions';
 
 test('desktop studio uses the available width and has one brand header', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -19,7 +20,7 @@ test('overview does not load the drum editor until it is opened', async ({ page 
   await page.goto('/', { waitUntil: 'networkidle' });
   expect(requested.some((url) => /\/DrumTool(?:\.tsx|-[^/]+\.js)/.test(url))).toBe(false);
   await page.getByRole('button', { name: 'Open kit', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Drum keyboard', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'where are your drum sounds?' })).toBeVisible();
   expect(requested.some((url) => /\/DrumTool(?:\.tsx|-[^/]+\.js)/.test(url))).toBe(true);
 });
 
@@ -41,11 +42,11 @@ test('overview defers recording workspaces until requested', async ({ page }) =>
 
 test('top-level workspace navigation survives reload and browser Back', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Transfer', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy to OP-XY', exact: true }).click();
   await expect(page).toHaveURL(/#\/studio\/transfer$/);
   await page.reload();
   await expect(
-    page.getByRole('heading', { name: 'Back up and transfer', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Copy to OP-XY', exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await page.getByRole('button', { name: 'Library', exact: true }).click();
@@ -61,10 +62,10 @@ test('drum sound path reaches manual recording; Help search and navigation prese
 }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'What are you working on?' })).toBeVisible();
-  await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(recorder).toBeVisible();
-  await expect(recorder.getByLabel('Recording starts')).toBeFocused();
+  await recordDrumSound(page);
+  const recorder = page.getByRole('dialog', { name: 'Record one sound', exact: true });
+  await expect(recorder).toBeVisible({ timeout: 20_000 });
+  await expect(recorder.getByLabel('Sound comes from')).toBeFocused();
   await page.goBack();
   await expect(recorder).toBeVisible();
   await expect(page).toHaveURL(/#\/studio\/drum$/);
@@ -88,56 +89,60 @@ test('drum sound path reaches manual recording; Help search and navigation prese
     .getByRole('button', { name: 'Overview' })
     .evaluate((button) => (button as HTMLElement).click());
   await expect(recorder).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'What would you like to make?' })).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'What are you working on?' })).toBeHidden();
   await recorder.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(recorder).toBeHidden();
 });
 
-test('automatic multisampling and drum setup reach their actual recorders', async ({ page }) => {
+test('the sources of an instrument and of a drum kit reach their actual recorders', async ({
+  page,
+}) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Guide: make a playable instrument' }).click();
-  await page.getByRole('button', { name: /A hardware instrument/ }).click();
-  await page.getByRole('button', { name: 'Connect and check sound' }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(recorder).toBeVisible();
-  await expect(recorder.locator('[data-studio-automatic-panel]')).toBeFocused();
-  await expect(recorder.getByText('Guided automatic recording')).toBeVisible();
-  await expect(
-    recorder.getByRole('navigation', { name: 'Automatic multisampling steps' }),
-  ).toContainText('1. Connect');
-  await expect(recorder.getByLabel('Recording starts')).toBeHidden();
+  await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
+  await instrumentSource(page, 'Record an instrument').click();
+  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
+  await expect(recorder).toBeVisible({ timeout: 20_000 });
+  await expect(recorder.getByLabel('Sound comes from')).toBeFocused();
+  await expect(recorder.getByRole('heading', { level: 3 })).toHaveText([
+    '1. Connect',
+    '2. Check',
+    '3. Record',
+  ]);
+  await expect(recorder.getByRole('button', { name: 'Play a test note' })).toBeVisible();
   await recorder.getByRole('button', { name: 'Close', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Workspace' })
     .getByRole('button', { name: 'Overview' })
     .click();
-  await page.getByRole('button', { name: 'Setup guide: build a drum kit' }).click();
-  await page.getByRole('button', { name: 'Open editor and Record takes' }).click();
-  await expect(recorder).toBeVisible();
-  await expect(recorder.getByText('Guided automatic recording')).toHaveCount(0);
-  await expect(recorder.getByLabel('Recording starts')).toBeFocused();
+  await recordDrumSound(page);
+  const one = page.getByRole('dialog', { name: 'Record one sound', exact: true });
+  await expect(one).toBeVisible({ timeout: 20_000 });
+  await expect(one.getByRole('button', { name: 'Play a test note' })).toHaveCount(0);
+  await expect(one.getByLabel('Sound comes from')).toBeFocused();
 });
 
-test('management distinguishes an editable project from library and device export', async ({
+test('the copy page has the four steps one click away and keeps an editable project apart from them', async ({
   page,
 }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page
     .getByRole('navigation', { name: 'Workspace' })
-    .getByRole('button', { name: 'Transfer' })
+    .getByRole('button', { name: 'Copy to OP-XY' })
     .click();
-  await expect(page.getByRole('heading', { name: 'Back up your project' })).toBeVisible();
   await expect(
-    page.getByText(/Full-library backup and restore is not available yet/),
+    page.getByRole('heading', { level: 1, name: 'Copy to OP-XY', exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(4);
+  await expect(page.getByRole('heading', { name: 'Keep your project' })).toBeVisible();
+  await expect(page.getByText(/it does not hold the Library/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Back up project', exact: true })).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Return to drum kit editor' }).click();
-  await expect(
-    page.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open project', exact: true })).toBeVisible();
+  // Each action is on a screen once: saving and the download belong to the kit and the instrument.
+  await expect(page.getByRole('button', { name: 'Download for OP-XY', exact: true })).toHaveCount(
+    0,
+  );
+  await openWorkspace(page, 'drum');
+  await expect(page.getByRole('button', { name: 'Download for OP-XY', exact: true })).toBeVisible();
   await page.locator('details.studio-project-menu summary').click();
   await expect(
     page.getByText(
@@ -175,7 +180,7 @@ test('route focus keeps narrow navigation visible and uses the shell as the only
   await expect(page.getByRole('heading', { name: 'What are you working on?' })).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page.getByRole('button', { name: 'Help', exact: true }).last()).toBeInViewport();
-  await page.getByRole('button', { name: 'Guide: make a playable instrument' }).click();
+  await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Where will your sound come from?' }),
   ).toBeFocused();
@@ -197,4 +202,27 @@ test('route focus keeps narrow navigation visible and uses the shell as the only
     .getByRole('button', { name: 'Library' })
     .click();
   await expect(page.getByText('Studio / Library')).toBeVisible();
+});
+
+test('the launch page has seven buttons besides the footer, and each place is one click away', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'What are you working on?' })).toBeVisible();
+  const outsideFooter = await page
+    .getByRole('button')
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => !button.closest('footer'))
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim()),
+    );
+  expect(outsideFooter).toEqual([
+    'Overview',
+    'Library',
+    'Copy to OP-XY',
+    'Help',
+    'Open kit →',
+    'Choose a source →',
+    'Record OP-XY tracks',
+  ]);
 });

@@ -5,7 +5,7 @@ const frame = (
   <rect className="studio-opxy-art-screen" x={0.5} y={0.5} width={279} height={111} rx={3} />
 );
 
-/** Note range as a screen readout: 24 zone columns above a compact keybed. Loaded zones are solid with a cap tick. */
+/** Note range as a screen readout: 24 columns above a compact keybed. Loaded recordings are solid with a cap tick. */
 export function OpxyNoteRangeArt({ loaded }: { loaded: number }) {
   const zoneWidth = 256 / 24;
   const whiteKeys = Array.from({ length: 14 }, (_, index) => index);
@@ -19,7 +19,7 @@ export function OpxyNoteRangeArt({ loaded }: { loaded: number }) {
       viewBox="0 0 280 112"
       preserveAspectRatio="none"
       role="img"
-      aria-label={`OP-XY note range display: 24 zones across the keyboard, ${loaded} loaded`}
+      aria-label={`OP-XY note range display: room for 24 recordings across the keyboard, ${loaded} loaded`}
     >
       {frame}
       <g className="studio-opxy-art-zones">
@@ -73,47 +73,7 @@ export function OpxyNoteRangeArt({ loaded }: { loaded: number }) {
         ))}
       </g>
       <text className="studio-opxy-art-label" x={14} y={13}>
-        ZONES {String(loaded).padStart(2, '0')}/24
-      </text>
-    </svg>
-  );
-}
-
-/** Capture as a finished take: a waveform between trim brackets with a review cursor. Idle, so no live indicator. */
-export function OpxyCaptureArt() {
-  const points = Array.from({ length: 60 }, (_, index) => {
-    const t = index / 59;
-    const envelope = Math.min(1, t * 9) * Math.exp(-t * 3.1);
-    const amplitude = 34 * envelope * (0.55 + 0.45 * Math.abs(Math.sin(index * 1.7)));
-    return { x: 30 + t * 220, amplitude };
-  });
-  const upper = points
-    .map((point) => `${point.x.toFixed(1)},${(56 - point.amplitude).toFixed(1)}`)
-    .join(' ');
-  const lower = [...points]
-    .reverse()
-    .map((point) => `${point.x.toFixed(1)},${(56 + point.amplitude).toFixed(1)}`)
-    .join(' ');
-  return (
-    <svg
-      className="studio-launch-diagram studio-opxy-art"
-      data-launch-diagram="capture"
-      data-appearance-art="opxy"
-      viewBox="0 0 280 112"
-      preserveAspectRatio="none"
-      role="img"
-      aria-label="OP-XY capture display: a recorded take between trim markers, ready to review"
-    >
-      {frame}
-      <line className="studio-opxy-art-rule" x1={12} x2={268} y1={56} y2={56} />
-      <polygon className="studio-opxy-art-wave" points={`${upper} ${lower}`} />
-      <path className="studio-opxy-art-trim" d="M30 16h-6v80h6M250 16h6v80h-6" />
-      <line className="studio-opxy-art-cursor" x1={172} x2={172} y1={12} y2={100} />
-      <text className="studio-opxy-art-label" x={36} y={14}>
-        TAKE 01
-      </text>
-      <text className="studio-opxy-art-label" x={266} y={106} textAnchor="end">
-        REVIEW
+        LOADED {String(loaded).padStart(2, '0')}/24
       </text>
     </svg>
   );

@@ -148,6 +148,27 @@ describe('CaptureSession lifecycle', () => {
     expect(g.context.close).toHaveBeenCalledOnce();
   });
 
+  it('checks no bytes before the real rate is known when the input omits its rate', async () => {
+    // 230 MiB are in use: 20 s at an assumed 48 kHz would not fit, at the real 8 kHz it does.
+    const g = graph(fakeTrack({ channelCount: 1 })),
+      onError = vi.fn();
+    g.context.sampleRate = 8_000;
+    const session = new CaptureSession({
+      mediaDevices: {
+        getUserMedia: async () => g.stream,
+        enumerateDevices: async () => [],
+      } as unknown as MediaDevices,
+      createContext: () => g.context as unknown as AudioContext,
+      createWorkletNode: () => g.node as unknown as AudioWorkletNode,
+      workletUrl: '/capture.js',
+      getRetainedUsage: () => ({ count: 1, bytes: 230 * 1024 * 1024 }),
+      onError,
+    });
+    await expect(session.enableInput('')).resolves.toBe(true);
+    expect(onError).not.toHaveBeenCalled();
+    await session.dispose();
+  });
+
   it('reserves stereo capture capacity even when the device reports mono', async () => {
     const g = graph(fakeTrack({ sampleRate: 48_000, channelCount: 1 })),
       onError = vi.fn();
@@ -651,7 +672,7 @@ describe('CaptureSession lifecycle', () => {
     const stopping = session.stop();
     timeout?.();
     await stopping;
-    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/unfinished take/i));
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/unfinished recording/i));
     expect(session.status.state).toBe('error');
   });
 
@@ -929,6 +950,69 @@ describe('CaptureSession lifecycle', () => {
     await Promise.resolve();
     expect(createContext).not.toHaveBeenCalled();
     expect(g.context.createBuffer).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/capacity is full/i));
+  });
+
+  it.each([31, 32])(
+    'records a take that adds nothing to a tray of %i, and stays ready',
+    async (count) => {
+      const track = fakeTrack(),
+        g = graph(track),
+        onTake = vi.fn(),
+        onError = vi.fn(),
+        session = new CaptureSession({
+          mediaDevices: {
+            getUserMedia: async () => g.stream,
+            enumerateDevices: async () => [],
+          } as unknown as MediaDevices,
+          createContext: () => g.context as unknown as AudioContext,
+          createWorkletNode: () => g.node as unknown as AudioWorkletNode,
+          workletUrl: '/capture.js',
+          capture: { mode: 'manual', maxSeconds: 1 },
+          onTake,
+          onError,
+          getRetainedUsage: () => ({ count, bytes: 0 }),
+          addsTake: false,
+        });
+      await expect(session.enableInput('')).resolves.toBe(true);
+      g.port.onmessage?.({
+        data: {
+          type: 'take',
+          take: {
+            frames: 1,
+            startFrame: 0,
+            endFrame: 1,
+            preRollFrames: 0,
+            reason: 'fade',
+            sampleRate: 48_000,
+            channels: [new Float32Array(48_000)],
+          },
+        },
+      } as MessageEvent);
+      await vi.waitFor(() => expect(g.port.postMessage).toHaveBeenCalledWith({ type: 'ack-take' }));
+      expect(onTake).toHaveBeenCalledOnce();
+      expect(session.status.state).not.toBe('capacity-full');
+      expect(onError).not.toHaveBeenCalled();
+      await session.dispose();
+    },
+  );
+
+  it('still refuses a take that adds nothing when its space is missing', async () => {
+    const g = graph(fakeTrack({ sampleRate: 48_000 })),
+      onError = vi.fn(),
+      session = new CaptureSession({
+        mediaDevices: {
+          getUserMedia: async () => g.stream,
+          enumerateDevices: async () => [],
+        } as unknown as MediaDevices,
+        createContext: () => g.context as unknown as AudioContext,
+        createWorkletNode: () => g.node as unknown as AudioWorkletNode,
+        workletUrl: '/capture.js',
+        onError,
+        getRetainedUsage: () => ({ count: 1, bytes: 255 * 1024 * 1024 }),
+        addsTake: false,
+      });
+    await expect(session.enableInput('')).resolves.toBe(false);
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/capacity is full/i));
   });
 

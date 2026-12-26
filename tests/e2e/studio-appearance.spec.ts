@@ -1,6 +1,12 @@
 import sharp from 'sharp';
 import { expect, test, type Page } from './control-audit-test';
-import { expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
+import {
+  drumAdvanced,
+  expectDrumLoaded,
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  chooseView,
+} from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
 
@@ -97,7 +103,7 @@ test.describe('studio appearance', () => {
 
     await radio(page, 'OP-XY').check();
     expect(await htmlAppearance(page)).toEqual(['opxy', 'opxy']);
-    await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(4);
+    await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(3);
     expect(await page.evaluate(() => localStorage.getItem('opstudio-appearance'))).toBe('opxy');
     expect(await page.evaluate(() => localStorage.getItem('opstudio-theme'))).toBeNull();
 
@@ -190,10 +196,8 @@ test.describe('studio appearance', () => {
     page,
   }) => {
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-    await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-    await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
     const loaded = page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' });
     await expect(loaded).toBeVisible();
     await page.getByRole('button', { name: 'Forward', exact: true }).click();
@@ -315,9 +319,7 @@ test.describe('studio appearance', () => {
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Forward', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(
-      page.getByRole('region', { name: 'Drum pad instrument, 0 of 24 loaded' }),
-    ).toBeVisible();
+    await expectDrumLoaded(page, 0);
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
     await expect(loaded).toBeVisible();
 
@@ -332,11 +334,10 @@ test.describe('studio appearance', () => {
   test('waveform canvases repaint with the new appearance tokens', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('opstudio-theme', 'dark'));
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-    await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-    await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
-    const canvas = page.locator('.studio-focus-main canvas').first();
+    await chooseView(page, 'Table');
+    const canvas = page.locator('.drum-design canvas').filter({ visible: true }).first();
     await expect(canvas).toBeVisible();
     const cornerPixel = () =>
       canvas.evaluate((element: HTMLCanvasElement) => {
@@ -382,7 +383,7 @@ test.describe('studio appearance', () => {
     // Entry from the preceding control lands on the checked radio only.
     await page
       .getByRole('navigation', { name: 'Workspace' })
-      .getByRole('button', { name: 'Transfer', exact: true })
+      .getByRole('button', { name: 'Copy to OP-XY', exact: true })
       .focus();
     await page.keyboard.press(forward);
     await expect(radio(page, 'OP-1 Field')).toBeFocused();
@@ -446,7 +447,7 @@ test.describe('studio appearance', () => {
       .setInputFiles(toneWav('appearance-C4.wav'));
     await applyAudioImport(page);
     await expectMultisampleLoaded(page, 1);
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await chooseView(page, 'Table');
     const root = page.getByPlaceholder('C4 or 60').first();
     await expect(root).toBeVisible();
     const original = await root.inputValue();
@@ -485,7 +486,7 @@ test.describe('studio appearance', () => {
         localStorage.setItem('opstudio-appearance', 'opxy');
       }, scheme);
       await page.goto('/#/studio/overview', { waitUntil: 'domcontentloaded' });
-      await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(4);
+      await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(3);
       for (const selector of ['.studio-opxy-art-label', '.studio-opxy-art-lane-number']) {
         expect(
           await contrastOnScreen(page, selector, 'fill'),
@@ -496,7 +497,6 @@ test.describe('studio appearance', () => {
         '.studio-opxy-art-zone--empty',
         '.studio-opxy-art-pad--empty',
         '.studio-opxy-art-pad--loaded',
-        '.studio-opxy-art-trim',
       ]) {
         expect(
           await contrastOnScreen(page, selector, 'stroke'),

@@ -2,13 +2,14 @@ import { MINIMUM_SOURCE_SAMPLE_RATE } from './sampleRate';
 import JSZip from 'jszip';
 import type { AppState } from '../context/AppContext';
 import type { SampleData, SessionData } from './indexedDB';
-import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
+import { defaultDrumSettings, storedMultisampleBase } from './defaultSettings';
 import {
   deserializeProject,
   serializeProject,
   type ProjectSnapshot,
   type RestoredProject,
 } from './projectSerialization';
+import { markStoredAudioChecked, STORED_AUDIO_TYPE } from './storedAudio';
 
 export const PROJECT_ARCHIVE_MANIFEST = 'manifest.json';
 export const PROJECT_ARCHIVE_TYPE = 'application/vnd.op-patchstudio.project+zip';
@@ -45,10 +46,13 @@ interface ZipEntryInfo {
   directory: boolean;
 }
 
+/** A switch that is gone. Older versions of the app refuse a backup without it. */
+const OLD_SWITCH = { autoZeroCrossing: false };
+
 function archiveProject(session: SessionData): ArchiveManifestV1['project'] {
   return {
-    drumSettings: session.drumSettings,
-    multisampleSettings: session.multisampleSettings,
+    drumSettings: { ...OLD_SWITCH, ...session.drumSettings },
+    multisampleSettings: { ...OLD_SWITCH, ...session.multisampleSettings },
     drumSamples: session.drumSamples,
     multisampleFiles: session.multisampleFiles,
     selectedMultisample: session.selectedMultisample,
@@ -133,8 +137,12 @@ function validateLike(value: unknown, template: unknown, label: string): void {
 }
 
 function validateSettings(project: JsonRecord): void {
-  validateLike(project.drumSettings, defaultDrumSettings, 'drum settings');
-  validateLike(project.multisampleSettings, defaultMultisampleSettings, 'multisample settings');
+  validateLike(project.drumSettings, { ...OLD_SWITCH, ...defaultDrumSettings }, 'drum settings');
+  validateLike(
+    project.multisampleSettings,
+    { ...OLD_SWITCH, ...storedMultisampleBase },
+    'multisample settings',
+  );
   const drum = project.drumSettings as AppState['drumSettings'];
   const multi = project.multisampleSettings as AppState['multisampleSettings'];
   for (const [label, settings] of [
@@ -312,7 +320,7 @@ function inspectAudio(bytes: Uint8Array, label: string) {
   for (let offset = 24; offset < bytes.length; offset += 4)
     if (!Number.isFinite(view.getFloat32(offset, true)))
       throw new Error(`Nonfinite audio sample: ${label}`);
-  return { channels, frames, sampleRate, duration: frames / sampleRate };
+  return { channels, frames, sampleRate };
 }
 
 function validateDrumReference(
@@ -392,6 +400,8 @@ function validateMultiReference(
   requireSafeInteger(value.rootNote, 0, 127, 'root note');
   if (value.included !== undefined && typeof value.included !== 'boolean')
     throw new Error('Invalid multisample inclusion');
+  if (value.bringsLoop !== undefined && typeof value.bringsLoop !== 'boolean')
+    throw new Error('Invalid multisample loop mark');
   if (value.sourceIdentity !== undefined)
     requireString(value.sourceIdentity, 'multisample source identity', 256);
   for (const key of ['inPoint', 'outPoint', 'loopStart', 'loopEnd'])
@@ -689,10 +699,21 @@ export async function importProjectArchive(blob: Blob): Promise<RestoredProject>
     }
     return pending;
   };
-  const sampleMap = new Map<string, SampleData>();
+  const sampleMap = new Map<string, SampleData>(),
+    /** Sounds can share an audio file, which is then checked and kept once. */
+    checked = new Map<string, { audioInfo: ReturnType<typeof inspectAudio>; data: Blob }>();
   for (const sample of manifest.samples) {
-    const audioBytes = await extract(sample.audioPath),
-      audioInfo = inspectAudio(audioBytes, sample.name);
+    const audioBytes = await extract(sample.audioPath);
+    let audio = checked.get(sample.audioPath);
+    if (!audio) {
+      audio = {
+        audioInfo: inspectAudio(audioBytes, sample.name),
+        data: new Blob([audioBytes], { type: STORED_AUDIO_TYPE }),
+      };
+      markStoredAudioChecked(audio.data);
+      checked.set(sample.audioPath, audio);
+    }
+    const { audioInfo, data } = audio;
     if (
       audioInfo.channels !== sample.audio.channels ||
       audioInfo.frames !== sample.audio.frames ||
@@ -705,15 +726,19 @@ export async function importProjectArchive(blob: Blob): Promise<RestoredProject>
       throw new Error(`Source size mismatch: ${sample.name}`);
     sampleMap.set(sample.id, {
       ...sample,
-      data: new Blob([audioBytes], { type: 'application/vnd.op-patchstudio.float32' }),
+      data,
       sourceFile: sourceBytes ? new Blob([sourceBytes], { type: sample.type }) : undefined,
       createdAt: 0,
     });
   }
-  const byId = new Map(manifest.samples.map((sample) => [sample.id, sample]));
+  // What the project says of each sound is what was found in its audio, so that is not read again.
+  const byId = new Map(manifest.samples.map((sample) => [sample.id, sample.audio])),
+    lastSecond = (id: string) => {
+      const { frames, sampleRate } = byId.get(id)!;
+      return frames / sampleRate + 1 / sampleRate;
+    };
   for (const ref of manifest.project.drumSamples) {
-    const info = inspectAudio(await extract(byId.get(ref.sampleId)!.audioPath), ref.sampleId);
-    const legacyMaximum = info.duration + 1 / info.sampleRate;
+    const legacyMaximum = lastSecond(ref.sampleId);
     if (
       ref.settings.inPoint < 0 ||
       ref.settings.outPoint < 0 ||
@@ -723,8 +748,7 @@ export async function importProjectArchive(blob: Blob): Promise<RestoredProject>
       throw new Error('Drum sample markers are outside the audio bounds');
   }
   for (const ref of manifest.project.multisampleFiles) {
-    const info = inspectAudio(await extract(byId.get(ref.sampleId)!.audioPath), ref.sampleId);
-    const legacyMaximum = info.duration + 1 / info.sampleRate;
+    const legacyMaximum = lastSecond(ref.sampleId);
     if (
       ![ref.inPoint, ref.outPoint, ref.loopStart, ref.loopEnd].every(
         (value) => value >= 0 && value <= legacyMaximum,
@@ -732,6 +756,8 @@ export async function importProjectArchive(blob: Blob): Promise<RestoredProject>
     )
       throw new Error('Multisample markers are outside the audio bounds');
   }
+  for (const settings of [manifest.project.drumSettings, manifest.project.multisampleSettings])
+    for (const name of Object.keys(OLD_SWITCH)) Reflect.deleteProperty(settings, name);
   const session: SessionData = {
     id: 'portable-project',
     timestamp: 0,

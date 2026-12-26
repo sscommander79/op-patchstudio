@@ -1,5 +1,12 @@
 import { expect, test, type Locator, type Page } from './control-audit-test';
-import { gotoWorkspace, openAdvanced } from './workspace-actions';
+import { lookAtFiles } from './import-helpers';
+import {
+  drumAdvanced,
+  drumSource,
+  openDrumSources,
+  gotoWorkspace,
+  openAdvanced,
+} from './workspace-actions';
 
 // Regression for the 2026-10-07 visual review (high 1-3): multisample envelope/filter settings and the
 // drum bulk-edit primary action lost their text, curve and state in dark themes. Every ratio below is
@@ -85,6 +92,54 @@ const expectContrast = (target: Locator, mode: Mode, minimum: number, label: str
     .poll(() => contrast(target, mode), { message: `${label}: ${mode} contrast` })
     .toBeGreaterThanOrEqual(minimum);
 
+/** Three short hits, which the slicer finds as three sounds. */
+function threeHitsWav() {
+  const rate = 48_000,
+    buffer = Buffer.alloc(44 + rate * 2);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(buffer.length - 8, 4);
+  buffer.write('WAVEfmt ', 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(rate, 24);
+  buffer.writeUInt32LE(rate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(rate * 2, 40);
+  for (const onset of [4_000, 18_000, 35_000])
+    for (let offset = 0; offset < 64; offset += 1)
+      buffer.writeInt16LE(Math.round(30_000 * Math.exp(-offset / 9)), 44 + (onset + offset) * 2);
+  return { name: 'three-hits.wav', mimeType: 'audio/wav', buffer };
+}
+
+/** Every text and field that can be read and used now, each against what is painted behind it. */
+async function expectReadable(dialog: Locator, name: string) {
+  const parts = dialog.locator(
+    'xpath=.//*[not(ancestor-or-self::*[local-name()="svg"])][self::input[not(@type="checkbox" or @type="radio" or @type="range")] or self::select or text()[normalize-space()]]',
+  );
+  let read = 0;
+  for (const part of await parts.all()) {
+    // A control that is turned off is grey on purpose, and so is the label in it.
+    if (
+      !(await part.isVisible()) ||
+      (await part.evaluate((element) => !!element.closest(':disabled')))
+    )
+      continue;
+    const label = await part.evaluate(
+      (element) => element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 60),
+    );
+    await expect
+      .soft(async () => expect(await contrast(part, 'text')).toBeGreaterThanOrEqual(4.5), {
+        message: `${name}: ${label}`,
+      })
+      .toPass({ timeout: 1_000 });
+    read += 1;
+  }
+  expect(read, `${name}: texts and fields that were looked at`).toBeGreaterThan(8);
+}
+
 async function uiReady(page: Page, appearance: string, theme: string) {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   expect(
@@ -165,6 +220,12 @@ for (const appearance of ['field', 'opxy'] as const) {
         }
 
         // High 2: loop toggles keep a visible track and knob in both states, with readable state text.
+        // A new instrument plays its recordings once, so looping has to be switched on first.
+        await expect(settings.locator('#multisample-loop-enabled')).toHaveAttribute(
+          'aria-checked',
+          'false',
+        );
+        await settings.locator('#multisample-loop-enabled_label').click();
         for (const id of ['multisample-loop-enabled', 'multisample-loop-onrelease']) {
           const toggle = settings.locator(`#${id}`),
             toggleLabel = settings.locator(`#${id}_label`);
@@ -181,10 +242,42 @@ for (const appearance of ['field', 'opxy'] as const) {
         }
       });
 
+      for (const [name, button, dialogName, ready] of [
+        ['slicer', 'Slice a recording', 'slice audio', /^Sound 1 of \d+$/],
+        ['import', 'Audio files', 'Import audio', /^1 audio file ready\./],
+      ] as const)
+        test(`drum ${name}: every text and field can be read`, async ({ page }) => {
+          if (name === 'import') await lookAtFiles(page);
+          await gotoWorkspace(page, 'drum');
+          await uiReady(page, appearance, theme);
+          await openDrumSources(page);
+          const chooser = page.waitForEvent('filechooser');
+          await drumSource(page, button).click();
+          await (await chooser).setFiles(threeHitsWav());
+          const dialog = page.getByRole('dialog', { name: dialogName });
+          await expect(dialog.getByText(ready)).toBeVisible();
+          const closed = dialog.locator('details:not([open]) > summary').filter({ visible: true });
+          while (await closed.count()) await closed.first().click();
+          await expectReadable(dialog, name);
+        });
+
+      test('drum demo kit: the main button of its question can be read', async ({ page }) => {
+        await gotoWorkspace(page, 'drum');
+        await uiReady(page, appearance, theme);
+        await drumAdvanced(page).click();
+        await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+        await page.getByRole('button', { name: 'Add demo kit', exact: true }).click();
+        const add = page
+          .getByRole('dialog', { name: 'Add the demo kit' })
+          .getByRole('button', { name: 'Add to project', exact: true });
+        await expect(add).toBeEnabled();
+        await expectContrast(add, 'text', 4.5, 'Add to project');
+      });
+
       test('drum bulk edit: the enabled Apply action reads as enabled', async ({ page }) => {
         await gotoWorkspace(page, 'drum');
         await uiReady(page, appearance, theme);
-        await page.getByText('Advanced settings +', { exact: true }).click();
+        await drumAdvanced(page).click();
         await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),

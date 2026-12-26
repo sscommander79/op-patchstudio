@@ -3,6 +3,7 @@ import { useRef, useState, useEffect } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { Select, SelectItem, Slider } from '@carbon/react';
 import { ConfirmationModal } from '../common/ConfirmationModal';
+import { useOpenedProject } from '../../hooks/useOpenedProject';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
 
 export function DrumPresetSettings() {
@@ -18,6 +19,10 @@ export function DrumPresetSettings() {
     message: string;
     onConfirm: () => void | Promise<void>;
   }>({ isOpen: false, message: '', onConfirm: async () => {} });
+  const closeQuestion = () =>
+    setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
+  /** The project that the question is about. Its yes counts for no other one. */
+  const askedIn = useOpenedProject(confirmDialog.isOpen, closeQuestion);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -67,21 +72,20 @@ export function DrumPresetSettings() {
             { type: 'SET_DRUM_PRESET_VELOCITY', payload: 20 },
             { type: 'SET_DRUM_PRESET_VOLUME', payload: 69 },
             { type: 'SET_DRUM_PRESET_WIDTH', payload: 0 },
+            {
+              type: 'ADD_NOTIFICATION',
+              payload: {
+                id: Date.now().toString(),
+                type: 'success',
+                title: 'settings reset',
+                message: 'successfully reset preset settings to default values',
+              },
+            },
           ],
+          projectGeneration: askedIn,
         });
 
-        // Show success notification
-        dispatch({
-          type: 'ADD_NOTIFICATION',
-          payload: {
-            id: Date.now().toString(),
-            type: 'success',
-            title: 'settings reset',
-            message: 'successfully reset preset settings to default values',
-          },
-        });
-
-        setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
+        closeQuestion();
       },
     });
   };
@@ -449,7 +453,7 @@ export function DrumPresetSettings() {
         isOpen={confirmDialog.isOpen}
         message={confirmDialog.message}
         onConfirm={confirmDialog.onConfirm}
-        onCancel={() => setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} })}
+        onCancel={closeQuestion}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useAppContext } from '../context/AppContext';
+import { useAppContext, type AppState } from '../context/AppContext';
 import {
   generateDrumPatch,
   generateMultisamplePatch,
@@ -7,15 +7,29 @@ import {
 } from '../utils/patchGeneration';
 import { prepareDeviceExport } from '../utils/deviceExportRequest';
 
+/**
+ * The project under the name of its download, from which renamed files take theirs. The window fixes
+ * a name just before, and this project may not have it yet. A name that differs only in the spaces
+ * around it stays as it is, because it can name the files differently.
+ */
+function underName(
+  state: AppState,
+  key: 'drumSettings' | 'multisampleSettings',
+  presetName: string,
+): AppState {
+  const settings = state[key];
+  return settings.presetName.trim() === presetName
+    ? state
+    : { ...state, [key]: { ...settings, presetName } };
+}
+
+/** Whoever asks for a file tells what came of it: by then another project can be open. */
 export function usePatchGeneration() {
-  const { state, dispatch } = useAppContext();
+  const { state } = useAppContext();
 
   const generateDrumPatchFile = useCallback(
     async (patchName?: string, options: { includeUnassigned?: boolean } = {}) => {
       try {
-        dispatch({ type: 'SET_LOADING', payload: true });
-        dispatch({ type: 'SET_ERROR', payload: null });
-
         const loadedSamples = state.drumSamples.filter((sample) => sample.isLoaded);
         if (loadedSamples.length === 0) {
           throw new Error('No samples loaded');
@@ -24,7 +38,11 @@ export function usePatchGeneration() {
         const finalPatchName =
           patchName || state.drumSettings.presetName || `drum_patch_${Date.now()}`;
 
-        const request = prepareDeviceExport(state, 'drum', options.includeUnassigned !== false);
+        const request = prepareDeviceExport(
+          underName(state, 'drumSettings', finalPatchName),
+          'drum',
+          options.includeUnassigned !== false,
+        );
         const patchBlob = await generateDrumPatch(
           request.state,
           finalPatchName,
@@ -42,24 +60,15 @@ export function usePatchGeneration() {
       } catch (error) {
         console.error('Error generating drum patch:', error);
         const message = error instanceof Error ? error.message : 'Failed to generate patch';
-        dispatch({
-          type: 'SET_ERROR',
-          payload: message,
-        });
         return { ok: false as const, error: message };
-      } finally {
-        dispatch({ type: 'SET_LOADING', payload: false });
       }
     },
-    [state, dispatch],
+    [state],
   );
 
   const generateMultisamplePatchFile = useCallback(
     async (patchName?: string) => {
       try {
-        dispatch({ type: 'SET_LOADING', payload: true });
-        dispatch({ type: 'SET_ERROR', payload: null });
-
         if (state.multisampleFiles.length === 0) {
           throw new Error('No samples loaded');
         }
@@ -67,7 +76,10 @@ export function usePatchGeneration() {
         const finalPatchName =
           patchName || state.multisampleSettings.presetName || `multisample_patch_${Date.now()}`;
 
-        const request = prepareDeviceExport(state, 'multisample');
+        const request = prepareDeviceExport(
+          underName(state, 'multisampleSettings', finalPatchName),
+          'multisample',
+        );
         const patchBlob = await generateMultisamplePatch(
           request.state,
           finalPatchName,
@@ -86,16 +98,10 @@ export function usePatchGeneration() {
       } catch (error) {
         console.error('Error generating multisample patch:', error);
         const message = error instanceof Error ? error.message : 'Failed to generate patch';
-        dispatch({
-          type: 'SET_ERROR',
-          payload: message,
-        });
         return { ok: false as const, error: message };
-      } finally {
-        dispatch({ type: 'SET_LOADING', payload: false });
       }
     },
-    [state, dispatch],
+    [state],
   );
 
   return {

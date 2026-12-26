@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { openWorkspace } from './workspace-actions';
+import { openWorkspace, chooseView, openRecordingSettings } from './workspace-actions';
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace } from './workspace-actions';
-import { applyAudioImport, assignImportKey } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport, assignImportKey } from './import-helpers';
 function tone(name = 'audit-C4.wav') {
   const n = 4800,
     b = Buffer.alloc(44 + n * 2);
@@ -31,7 +31,7 @@ for (const width of [1440, 390])
     await gotoWorkspace(page, 'multisample');
     await page.getByLabel('choose multisample audio files').setInputFiles(tone());
     await applyAudioImport(page);
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await chooseView(page, 'Table');
     const root = page.getByPlaceholder('C4 or 60').first();
     await expect(root).toBeVisible();
     await expect(root).toHaveValue('C4');
@@ -55,9 +55,9 @@ for (const width of [1440, 390])
     await root.fill('invalid');
     await root.blur();
     await expect(root).toHaveValue(original);
-    await page.getByRole('button', { name: 'Focus', exact: true }).click();
+    await chooseView(page, 'Focus');
     const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Replace sample', exact: true }).click();
+    await page.getByRole('button', { name: 'Replace', exact: true }).click();
     await (await chooser).setFiles(tone('replacement-C4.wav'));
     await assignImportKey(page, 'replacement-C4.wav', 72);
     await page
@@ -66,7 +66,7 @@ for (const width of [1440, 390])
       .selectOption('replace');
     await applyAudioImport(page);
     await expect(page.getByText('replacement-C4.wav', { exact: true }).first()).toBeVisible();
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await chooseView(page, 'Table');
     await page.getByTitle('clear', { exact: true }).first().click();
     await page.getByRole('button', { name: 'cancel', exact: true }).click();
     await expect(page.getByText('replacement-C4.wav', { exact: true }).first()).toBeVisible();
@@ -103,7 +103,7 @@ for (const { width, advanceClock } of [
     await gotoWorkspace(page, 'multisample');
     await page.getByLabel('choose multisample audio files').setInputFiles(tone());
     await applyAudioImport(page);
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await chooseView(page, 'Table');
     if (advanceClock)
       await page.evaluate(() => {
         const original = AudioParam.prototype.setValueAtTime;
@@ -169,23 +169,27 @@ test('root edit collision offers replace nearest and cancel without changing the
   await assignImportKey(page, 'first-C4.wav', 72);
   await assignImportKey(page, 'second-C5.wav', 84);
   await applyAudioImport(page);
-  await page.getByRole('combobox', { name: 'Selected multisample zone' }).selectOption('0');
-  await page.getByRole('button', { name: 'Change assignment', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Assign to key', exact: true }).selectOption('72');
+  await page.getByRole('combobox', { name: 'Selected recording' }).selectOption('0');
+  await page.getByRole('button', { name: 'Change key', exact: true }).click();
+  await page
+    .getByRole('combobox', { name: 'Key of this recording', exact: true })
+    .selectOption('72');
   const choice = page.getByRole('dialog', { name: 'Root note already assigned' });
   await expect(choice.getByRole('button', { name: 'Replace', exact: true })).toBeVisible();
   await expect(choice.getByRole('button', { name: 'Nearest free key', exact: true })).toBeVisible();
   await choice.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByText('Assigned to C5', { exact: true })).toBeVisible();
+  await expect(page.getByText('Key C5', { exact: true })).toBeVisible();
   await expect(
-    page.getByRole('combobox', { name: 'Selected multisample zone' }).getByRole('option'),
+    page.getByRole('combobox', { name: 'Selected recording' }).getByRole('option'),
   ).toHaveCount(2);
-  await page.getByRole('button', { name: 'Change assignment', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Assign to key', exact: true }).selectOption('72');
+  await page.getByRole('button', { name: 'Change key', exact: true }).click();
+  await page
+    .getByRole('combobox', { name: 'Key of this recording', exact: true })
+    .selectOption('72');
   await choice.getByRole('button', { name: 'Nearest free key', exact: true }).click();
-  await expect(page.getByText('Assigned to B3', { exact: true })).toBeVisible();
+  await expect(page.getByText('Key B3', { exact: true })).toBeVisible();
   await expect(
-    page.getByRole('combobox', { name: 'Selected multisample zone' }).getByRole('option'),
+    page.getByRole('combobox', { name: 'Selected recording' }).getByRole('option'),
   ).toHaveCount(2);
 });
 
@@ -310,28 +314,29 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
   await validKey.click();
   await conflictKey.click();
   await expect(page.getByRole('button', { name: /Add sounds to MIDI/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   await expect(
     page.getByRole('img', { name: 'Root-note conflict for legacy-a.wav', exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole('img', { name: 'Root-note conflict for legacy-b.wav', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Focus', exact: true }).click();
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset' });
+  await chooseView(page, 'Focus');
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const preflight = page.getByRole('dialog', { name: 'Download for OP-XY' });
   await expect(preflight.getByText(/Root-note conflict.*legacy-a.wav.*legacy-b.wav/)).toBeVisible();
   await expect(
-    preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
+    preflight.getByRole('button', { name: 'Download for OP-XY', exact: true }),
   ).toBeDisabled();
-  await preflight.getByRole('button', { name: 'Close export preflight', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
+  await preflight.getByRole('button', { name: 'Close', exact: true }).click();
+  await openRecordingSettings(page);
+  await page.getByRole('checkbox', { name: 'Include this recording in the preset' }).uncheck();
   await expect(
     page.getByRole('img', { name: 'Root-note conflict for legacy-a.wav', exact: true }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
   await expect(
-    preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
+    preflight.getByRole('button', { name: 'Download for OP-XY', exact: true }),
   ).toBeEnabled();
 });
 
@@ -354,12 +359,12 @@ test('production focus file replacement route asks before replacing an occupied 
   await expect(
     assignment.getByRole('option', { name: 'Replace recording at this note', exact: true }),
   ).toHaveCount(1);
-  await expect(review.getByRole('button', { name: 'Add selected sounds' })).toBeDisabled();
+  await expect(review.getByRole('button', { name: ADD_SOUNDS })).toBeDisabled();
   await review.getByRole('button', { name: 'Cancel import' }).click();
-  await expect(page.getByRole('combobox', { name: 'Selected multisample zone' })).toContainText(
+  await expect(page.getByRole('combobox', { name: 'Selected recording' })).toContainText(
     'original.wav',
   );
-  await expect(page.getByRole('combobox', { name: 'Selected multisample zone' })).not.toContainText(
+  await expect(page.getByRole('combobox', { name: 'Selected recording' })).not.toContainText(
     'replacement.wav',
   );
 });
@@ -373,7 +378,7 @@ test('table edit collision cancels back to its root and re-inclusion asks before
   await assignImportKey(page, 'low.wav', 60);
   await assignImportKey(page, 'high.wav', 72);
   await applyAudioImport(page);
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   const root = page
     .locator('[data-audio-import="multisample"][data-multisample-root="72"]')
     .getByPlaceholder('C4 or 60');
@@ -384,13 +389,16 @@ test('table edit collision cancels back to its root and re-inclusion asks before
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(root).toHaveValue('C4');
-  await page.getByRole('button', { name: 'Focus', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Selected multisample zone' }).selectOption('0');
-  await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
-  await page.getByRole('button', { name: 'Change assignment', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Assign to key', exact: true }).selectOption('60');
+  await chooseView(page, 'Focus');
+  await page.getByRole('combobox', { name: 'Selected recording' }).selectOption('0');
+  await openRecordingSettings(page);
+  await page.getByRole('checkbox', { name: 'Include this recording in the preset' }).uncheck();
+  await page.getByRole('button', { name: 'Change key', exact: true }).click();
+  await page
+    .getByRole('combobox', { name: 'Key of this recording', exact: true })
+    .selectOption('60');
   await expect(dialog).toBeHidden();
-  const include = page.getByRole('checkbox', { name: 'Include this zone in device export' });
+  const include = page.getByRole('checkbox', { name: 'Include this recording in the preset' });
   await expect(include).not.toBeChecked();
   await include.click();
   await expect(dialog).toBeVisible();

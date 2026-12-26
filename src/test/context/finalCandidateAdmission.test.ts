@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { storedMultisampleBase } from '../../utils/defaultSettings';
 import { appReducer, initialState, type AppState } from '../../context/AppContext';
 import { prepareRecordingApplication } from '../../utils/recordingApplication';
 import { prepareSliceApplication } from '../../utils/audioSlicing';
@@ -42,6 +43,8 @@ function audio(frames = 8) {
 function stateAtExactManifestLimit(): AppState {
   return {
     ...initialState,
+    // The number below fills up what these settings leave.
+    multisampleSettings: storedMultisampleBase,
     drumSamples: initialState.drumSamples.map((sample) => ({ ...sample })),
     importedDrumPreset: { type: 'drum', admissionProbe: 'x'.repeat(2_095_959) },
   };

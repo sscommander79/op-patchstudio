@@ -1,9 +1,10 @@
 import { useMultisampleRootChoice } from '../../components/multisample/useMultisampleRootChoice';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
-import { AppContextProvider, useAppContext } from '../../context/AppContext';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppContextProvider, useAppContext, type AppAction } from '../../context/AppContext';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { readAudioMetadata } from '../../utils/audioFormats';
+import * as projectHistory from '../../utils/projectHistory';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 vi.mock('../../utils/audioFormats', async (original) => ({
   ...(await original<typeof import('../../utils/audioFormats')>()),
@@ -18,7 +19,9 @@ function metadata() {
     hasLoopData: false,
   } as Awaited<ReturnType<typeof readAudioMetadata>>;
 }
+let live: ReturnType<typeof useAppContext>;
 function Harness() {
+  live = useAppContext();
   const { state, dispatch } = useAppContext();
   const upload = useFileUpload();
   const choice = useMultisampleRootChoice();
@@ -123,6 +126,7 @@ function Harness() {
         Seed shared audio
       </button>
       <button onClick={() => choice.request(1, { rootNote: 60 })}>Move second shared zone</button>
+      <button onClick={() => choice.request(1, { rootNote: 72 })}>Move second to 72</button>
       <output aria-label="Zone state">
         {JSON.stringify(state.multisampleFiles.map((zone) => [zone.name, zone.rootNote]))}
       </output>
@@ -151,6 +155,26 @@ it('hosts a dialog for a hook-only consumer and resolves two queued drops in FIF
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByLabelText('Zone state')).toHaveTextContent('["first.wav",59]');
   expect(screen.getByLabelText('Zone state')).toHaveTextContent('["second.wav",61]');
+});
+it('says before a replacement when it is too large for Undo', async () => {
+  const fits = vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+  try {
+    setup();
+    fireEvent.click(screen.getByText('Occupy 60'));
+    fireEvent.click(screen.getByText('First drop'));
+    const dialog = await screen.findByRole('dialog', { name: 'Root note already assigned' });
+    expect(dialog).toHaveTextContent(
+      'Replace removes “existing.wav”. This is too large for Undo, so you cannot take it back.',
+    );
+    const [before, after] = fits.mock.lastCall!;
+    expect(before.multisampleFiles.map(({ name }) => name)).toEqual(['existing.wav']);
+    expect(after.multisampleFiles.map(({ name }) => name)).toEqual(['first.wav']);
+    fits.mockReturnValue(true);
+    fireEvent.click(screen.getByText('Second drop'));
+    await waitFor(() => expect(dialog).not.toHaveTextContent('too large for Undo'));
+  } finally {
+    fits.mockRestore();
+  }
 });
 it.each([true, false])(
   'revalidates latest occupancy after decode (initially occupied: %s)',
@@ -275,4 +299,77 @@ it('releases a cancelled decode queue position without importing or reporting an
   await waitFor(() =>
     expect(screen.getByLabelText('Zone state')).toHaveTextContent('["first.wav",60]'),
   );
+});
+
+describe('the answer Replace', () => {
+  const zones = () => JSON.parse(screen.getByLabelText('Zone state').textContent!);
+  /** Nothing is rendered between the two. */
+  const replaceAfter = (...changes: AppAction[]) =>
+    act(async () => {
+      changes.forEach(live.dispatch);
+      screen.getByRole('button', { name: 'Replace' }).click();
+    });
+  const other = (rootNoteOverride: number): AppAction => ({
+    type: 'LOAD_MULTISAMPLE_FILE',
+    payload: {
+      file: new File(['other'], 'other.wav'),
+      audioBuffer: metadata().audioBuffer,
+      metadata: metadata(),
+      rootNoteOverride,
+    },
+  });
+  const askForKey = async () => {
+    setup();
+    const multisampleFiles = [duplicateZone('first.wav', 72), duplicateZone('second.wav', 48)];
+    act(() =>
+      live.dispatch({
+        type: 'RESTORE_SESSION',
+        payload: { ...live.state, drumSamples: [], multisampleFiles },
+      }),
+    );
+    fireEvent.click(screen.getByText('Move second to 72'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Replace removes “first.wav”.');
+  };
+  const askForFile = async () => {
+    setup();
+    fireEvent.click(screen.getByText('Occupy 60'));
+    fireEvent.click(screen.getByText('First drop'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Replace removes “existing.wav”.');
+  };
+
+  it('gives the key to the recording it was asked for, wherever that is now', async () => {
+    await askForKey();
+    await replaceAfter({
+      type: 'REORDER_MULTISAMPLE_FILES',
+      payload: { fromIndex: 1, toIndex: 0 },
+    });
+    expect(zones()).toEqual([['second.wav', 72]]);
+  });
+  it.each([
+    ['a new key', askForKey],
+    ['a new file', askForFile],
+  ])('changes nothing in another project: %s', async (_, ask) => {
+    await ask();
+    const before = live.state.multisampleFiles;
+    await replaceAfter({ type: 'BUMP_PROJECT_GENERATION' });
+    expect(live.state.multisampleFiles).toBe(before);
+    expect(live.state.notifications.map(({ title }) => title)).toEqual(['window closed']);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it.each([
+    ['a new key', askForKey, 72],
+    ['a new file', askForFile, 60],
+  ])('takes no other recording away than the one it named: %s', async (_, ask, key) => {
+    await ask();
+    const [named] = live.state.multisampleFiles;
+    await replaceAfter(
+      { type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 0, updates: { rootNote: 90 } } },
+      other(key),
+    );
+    expect(live.state.multisampleFiles.map(({ name }) => name)).toEqual(
+      expect.arrayContaining([named.name, 'other.wav']),
+    );
+    expect(zones()).toContainEqual(['other.wav', key]);
+    expect(live.state.multisampleFiles).toHaveLength(3);
+  });
 });

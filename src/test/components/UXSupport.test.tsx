@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationSystem } from '../../components/common/NotificationSystem';
 import { FeedbackPage } from '../../components/common/FeedbackPage';
 import { DonatePage } from '../../components/common/DonatePage';
-import { PatchSizeIndicator } from '../../components/common/PatchSizeIndicator';
+import { ConfirmationModal } from '../../components/common/ConfirmationModal';
 import { LibraryFilters } from '../../components/library/LibraryFilters';
 import { LibraryTableContent } from '../../components/library/LibraryTableContent';
 import { LibraryPage } from '../../components/library/LibraryPage';
@@ -124,6 +124,23 @@ describe('NotificationSystem persistence', () => {
 });
 
 describe('Support pages', () => {
+  it.each([
+    ['Feedback', FeedbackPage],
+    ['Support the project', DonatePage],
+  ])('%s gives its heading the focus, but takes it from no dialog', async (name, Page) => {
+    const page = (asks: boolean) => (
+      <>
+        <ConfirmationModal isOpen={asks} message="?" onConfirm={vi.fn()} onCancel={vi.fn()} />
+        <Page />
+      </>
+    );
+    const { unmount } = render(page(false));
+    expect(screen.getByRole('heading', { level: 1, name })).toHaveFocus();
+    unmount();
+    await act(async () => void render(page(true)));
+    expect(screen.getByRole('button', { name: 'cancel' })).toHaveFocus();
+  });
+
   it('gives Feedback a page heading, a way back, and an outside-service disclosure', () => {
     render(<FeedbackPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'Feedback' })).toBeInTheDocument();
@@ -153,19 +170,6 @@ describe('Support pages', () => {
   });
 });
 
-describe('PatchSizeIndicator guidance', () => {
-  it('shows the size guidance as text and ties it to the meter', () => {
-    render(<PatchSizeIndicator type="drum" />);
-    const guidance = screen.getByText(/64 MB allocated to samples across all presets/);
-    expect(guidance).toHaveTextContent('8 MB limit per preset is recommended');
-    expect(screen.getByRole('progressbar', { name: 'Preset size estimate' })).toHaveAttribute(
-      'aria-describedby',
-      guidance.id,
-    );
-    expect(document.querySelector('[title]')).toBeNull();
-  });
-});
-
 describe('Library rows and filters', () => {
   const rowProps = {
     selectedPresets: new Set<string>(),
@@ -190,8 +194,7 @@ describe('Library rows and filters', () => {
     'names visible Load and Download actions after the preset (mobile=%s, %s)',
     (...[isMobile]) => {
       const onLoadPreset = vi.fn(),
-        onDownloadPreset = vi.fn(),
-        onSort = vi.fn();
+        onDownloadPreset = vi.fn();
       const preset = summary();
       render(
         <LibraryTableContent
@@ -203,7 +206,6 @@ describe('Library rows and filters', () => {
           isMobile={isMobile}
           onLoadPreset={onLoadPreset}
           onDownloadPreset={onDownloadPreset}
-          onSort={onSort}
         />,
       );
 
@@ -224,8 +226,7 @@ describe('Library rows and filters', () => {
     },
   );
 
-  it('sorts by name from a keyboard-reachable column button', () => {
-    const onSort = vi.fn();
+  it('tells the order in the name column, which the sorting list alone changes', () => {
     render(
       <LibraryTableContent
         {...rowProps}
@@ -233,17 +234,13 @@ describe('Library rows and filters', () => {
         isMobile={false}
         onLoadPreset={vi.fn()}
         onDownloadPreset={vi.fn()}
-        onSort={onSort}
         sortBy="name"
         sortOrder="asc"
       />,
     );
-    fireEvent.click(within(screen.getByRole('columnheader', { name: /Name/ })).getByRole('button'));
-    expect(onSort).toHaveBeenCalledWith('name');
-    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute(
-      'aria-sort',
-      'ascending',
-    );
+    const column = screen.getByRole('columnheader', { name: 'Name' });
+    expect(column).toHaveAttribute('aria-sort', 'ascending');
+    expect(within(column).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('keeps sort option labels short and offers manual order only inside a collection', () => {

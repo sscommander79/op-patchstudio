@@ -5,6 +5,7 @@ import { EnhancedWaveformEditor } from '../common/EnhancedWaveformEditor';
 import { Slider } from '@carbon/react';
 import React from 'react';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
+import { useOpenedSound } from '../../hooks/useOpenedProject';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { applyZeroCrossingToMarkers } from '../../utils/audio';
 
@@ -27,10 +28,9 @@ export function DrumSampleSettingsModal({
   onClose,
   sampleIndex,
 }: DrumSampleSettingsModalProps) {
-  const { state, dispatch } = useAppContext();
+  const { state } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const sample = state.drumSamples[sampleIndex];
 
   const [settings, setSettings] = useState<SampleSettings>({
     playmode: 'oneshot',
@@ -47,9 +47,22 @@ export function DrumSampleSettingsModal({
   // Add local state for showZoomModal
   const [showZoomModal, setShowZoomModal] = useState(false);
 
-  // Initialize settings and markers from sample data when modal opens
+  // Discard local marker changes on cancel
+  const handleCancel = () => {
+    setLocalInPoint(null);
+    setLocalOutPoint(null);
+    setShowZoomModal(false);
+    onClose();
+  };
+  const { sound: sample, save, saveForAll } = useOpenedSound(isOpen, sampleIndex, handleCancel);
+
+  // Settings and markers are read from the sound once for each opening. What is set after that stays
+  // until it is saved, also when the sound is moved meanwhile.
+  const filled = useRef(false);
   useEffect(() => {
-    if (isOpen && sample?.isLoaded) {
+    if (!isOpen) filled.current = false;
+    else if (!filled.current && sample?.isLoaded) {
+      filled.current = true;
       setSettings({
         playmode: sample.playmode || 'oneshot',
         reverse: sample.reverse || false,
@@ -118,26 +131,13 @@ export function DrumSampleSettingsModal({
         sample.inPoint === undefined ||
         sample.outPoint === undefined
       )
-        dispatch({
-          type: 'UPDATE_DRUM_SAMPLE',
-          payload: {
-            index: sampleIndex,
-            updates: {
-              ...settings,
-              inPoint: localInPoint !== null ? localInPoint : sample.inPoint,
-              outPoint: localOutPoint !== null ? localOutPoint : sample.outPoint,
-              hasBeenEdited: sample.hasBeenEdited || valuesChanged || markersChanged,
-            },
-          },
+        save({
+          ...settings,
+          inPoint: localInPoint !== null ? localInPoint : sample.inPoint,
+          outPoint: localOutPoint !== null ? localOutPoint : sample.outPoint,
+          hasBeenEdited: sample.hasBeenEdited || valuesChanged || markersChanged,
         });
     }
-    onClose();
-  };
-
-  // Discard local marker changes on cancel
-  const handleCancel = () => {
-    setLocalInPoint(null);
-    setLocalOutPoint(null);
     onClose();
   };
 
@@ -147,10 +147,10 @@ export function DrumSampleSettingsModal({
   ).length;
 
   const handleSaveForAll = (payload: Partial<DrumSample>) => {
-    dispatch({
-      type: 'UPDATE_ALL_DRUM_SAMPLES',
-      payload,
-    });
+    saveForAll(payload);
+    // This sound has them now too, and what else is set here is not saved yet.
+    setLocalInPoint(payload.inPoint ?? localInPoint);
+    setLocalOutPoint(payload.outPoint ?? localOutPoint);
   };
 
   const handlePlaySample = async () => {
@@ -191,6 +191,11 @@ export function DrumSampleSettingsModal({
       stopCurrentPlayback();
     }
   };
+
+  // Nobody hears the key or the button go up once the window has closed.
+  useEffect(() => {
+    if (isOpen) return stopCurrentPlayback;
+  }, [isOpen, stopCurrentPlayback]);
 
   // Add keyboard handler for 'p' key
   useDrumSampleSettingsKeyboard(isOpen, handlePlaySample, handleStopSample, settings.playmode);
@@ -459,45 +464,43 @@ export function DrumSampleSettingsModal({
               >
                 <i aria-hidden="true" className="fa fa-search-plus" />
               </button>
-              {state.drumSettings.autoZeroCrossing && (
-                <button
-                  type="button"
-                  style={{
-                    marginTop: '0.5rem',
-                    padding: '0.5rem 1.25rem',
-                    border: 'none',
-                    borderRadius: '6px',
-                    background: c.action,
-                    color: 'var(--studio-accent-text)',
-                    fontSize: '0.9rem',
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                    minHeight: '44px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                  }}
-                  onClick={() => {
-                    if (!sample.audioBuffer) return;
-                    const snapped = applyZeroCrossingToMarkers(
-                      sample.audioBuffer,
-                      localInPoint ?? sample.inPoint,
-                      localOutPoint ?? sample.outPoint,
-                    );
-                    // Keep the draft intact when no positive-length snapped range exists.
-                    if (snapped.outPoint <= snapped.inPoint) return;
-                    setLocalInPoint(snapped.inPoint);
-                    setLocalOutPoint(snapped.outPoint);
-                  }}
-                >
-                  <i
-                    aria-hidden="true"
-                    className="fas fa-wave-square"
-                    style={{ fontSize: '1rem' }}
-                  ></i>
-                  Apply zero crossing
-                </button>
-              )}
+              <button
+                type="button"
+                style={{
+                  marginTop: '0.5rem',
+                  padding: '0.5rem 1.25rem',
+                  border: 'none',
+                  borderRadius: '6px',
+                  background: c.action,
+                  color: 'var(--studio-accent-text)',
+                  fontSize: '0.9rem',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  minHeight: '44px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}
+                onClick={() => {
+                  if (!sample.audioBuffer) return;
+                  const snapped = applyZeroCrossingToMarkers(
+                    sample.audioBuffer,
+                    localInPoint ?? sample.inPoint,
+                    localOutPoint ?? sample.outPoint,
+                  );
+                  // Keep the draft intact when no positive-length snapped range exists.
+                  if (snapped.outPoint <= snapped.inPoint) return;
+                  setLocalInPoint(snapped.inPoint);
+                  setLocalOutPoint(snapped.outPoint);
+                }}
+              >
+                <i
+                  aria-hidden="true"
+                  className="fas fa-wave-square"
+                  style={{ fontSize: '1rem' }}
+                ></i>
+                Apply zero crossing
+              </button>
               {showZoomModal && (
                 <WaveformZoomModal
                   isOpen={showZoomModal}
@@ -784,7 +787,10 @@ export function useDrumSampleSettingsKeyboard(
 ) {
   const isPHeld = React.useRef(false);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      isPHeld.current = false;
+      return;
+    }
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {

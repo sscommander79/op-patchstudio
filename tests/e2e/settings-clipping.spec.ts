@@ -2,7 +2,14 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect, type Locator } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
-import { expectDrumLoaded, expectMultisampleLoaded, openAdvanced } from './workspace-actions';
+import {
+  drumAdvanced,
+  expectDrumLoaded,
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  openAdvanced,
+  openEditorAdvanced,
+} from './workspace-actions';
 
 // Adapted from the device-check sweep: measure text as well as controls against every
 // clipping ancestor. Vertical document scrolling is allowed; horizontal scrolling is not.
@@ -169,7 +176,7 @@ for (const instrument of ['drum', 'multisample'] as const)
           );
           await page.goto(`/#/studio/${instrument}`);
           if (instrument === 'drum') {
-            await page.getByText('Advanced settings +', { exact: true }).click();
+            await drumAdvanced(page).click();
             await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
             await expectDrumLoaded(page, 10);
             await expect(page.getByText('Studio Seed loaded', { exact: true })).toBeHidden({
@@ -182,15 +189,16 @@ for (const instrument of ['drum', 'multisample'] as const)
             await applyAudioImport(page);
             await expectMultisampleLoaded(page, 1);
           }
-          const offlineNotice = page.getByRole('button', { name: 'Got it', exact: true });
-          if (await offlineNotice.isVisible()) await offlineNotice.click();
           await page.evaluate((size) => {
             document.documentElement.style.fontSize = `${size}px`;
           }, fontSize);
           await openAdvanced(page, /Audio output and processing/);
           const preset = await openAdvanced(page, /Preset and performance settings/);
-          const disclosures = page.locator('details.studio-advanced-disclosure[open]');
-          await expect(disclosures).toHaveCount(2);
+          // A kit has two fold-outs for them. An instrument shows all of it behind its closed line.
+          const disclosures = page.locator(
+            'details.studio-advanced-disclosure[open], .studio-instrument-advanced',
+          );
+          await expect(disclosures).toHaveCount(instrument === 'drum' ? 2 : 1);
           const closedHeaders = disclosures.locator(
             '.studio-settings-section-header[aria-expanded="false"]',
           );
@@ -211,7 +219,7 @@ for (const instrument of ['drum', 'multisample'] as const)
           if (process.env.N9FIX_EVIDENCE_DIR) {
             await mkdir(process.env.N9FIX_EVIDENCE_DIR, { recursive: true });
             for (const [index, disclosure] of (await disclosures.all()).entries()) {
-              await disclosure.locator('summary').scrollIntoViewIfNeeded();
+              await disclosure.scrollIntoViewIfNeeded();
               await page.screenshot({
                 path: path.join(
                   process.env.N9FIX_EVIDENCE_DIR,
@@ -521,3 +529,20 @@ for (const instrument of ['drum', 'multisample'] as const)
           }
         });
       }
+
+test('the switch between C3 and C4 keeps its shape at 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoWorkspace(page, 'multisample');
+  await openEditorAdvanced(page);
+  const toggle = page.getByRole('switch', { name: 'c4=60', exact: true }),
+    // The finger gets more room than what is drawn.
+    size = (part: Locator) =>
+      part.evaluate((element) => {
+        const { width, height } = element.getBoundingClientRect();
+        return { width, height };
+      });
+  const target = await size(toggle);
+  expect(target.width).toBeGreaterThanOrEqual(44);
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  expect(await size(toggle.locator('> *'))).toEqual({ width: 32, height: 16 });
+});

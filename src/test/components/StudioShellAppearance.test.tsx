@@ -59,7 +59,7 @@ describe('StudioShell appearance artwork', () => {
 
   it('keeps the original Field artwork by default', () => {
     renderShell();
-    expect(diagramIds()).toEqual(['note-range', 'capture', 'pad-map', 'tracks']);
+    expect(diagramIds()).toEqual(['pad-map', 'note-range', 'tracks']);
     expect(launch().querySelectorAll('[data-appearance-art="opxy"]')).toHaveLength(0);
     expect(
       within(launch()).getByRole('img', {
@@ -70,21 +70,21 @@ describe('StudioShell appearance artwork', () => {
     expect(document.querySelector('.studio-opxy-display')).toBeNull();
   });
 
-  it('switches all four launch cards to distinct original OP-XY artwork without changing actions', () => {
+  it('switches all three launch cards to distinct original OP-XY artwork without changing actions', () => {
     renderShell();
     const fieldButtons = within(launch())
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label') ?? button.textContent);
     fireEvent.click(screen.getByRole('radio', { name: 'OP-XY' }));
 
-    expect(diagramIds()).toEqual(['note-range', 'capture', 'pad-map', 'tracks']);
+    expect(diagramIds()).toEqual(['pad-map', 'note-range', 'tracks']);
     const art = Array.from(launch().querySelectorAll('[data-appearance-art="opxy"]'));
-    expect(art).toHaveLength(4);
+    expect(art).toHaveLength(3);
     // Field-only percussion drawings and colour palettes are gone in OP-XY.
     expect(launch().querySelectorAll('[data-percussion]')).toHaveLength(0);
     expect(launch().querySelectorAll('[data-art-color]')).toHaveLength(0);
     const names = art.map((node) => node.getAttribute('aria-label') ?? '');
-    expect(new Set(names).size).toBe(4);
+    expect(new Set(names).size).toBe(3);
     expect(names.join(' ')).not.toMatch(/colorful/i);
     // Idle launch artwork never shows a live recording indicator or invented parameter locks.
     expect(launch().textContent).not.toMatch(/\bREC\b/);

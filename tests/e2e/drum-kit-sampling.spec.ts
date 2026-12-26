@@ -1,0 +1,422 @@
+import { readFile } from 'node:fs/promises';
+import JSZip from 'jszip';
+import { expect, test, type Locator, type Page } from './control-audit-test';
+import {
+  addButton,
+  connect,
+  hearTestNote,
+  listenToTestNote,
+  openAdvanced,
+  openDrumRecorder,
+  startButton,
+} from './recorder-actions';
+import { downloadDevicePreset, gotoWorkspace } from './workspace-actions';
+import { installDrumMachine } from './fake-instruments';
+
+/** The length of a sound follows its note, so an exported pad tells which note is on it. */
+const seconds = (note: number) => 0.15 + (note - 36) * 0.15;
+
+/** The pitch of a sound follows its note as well, for kits with more notes than lengths. */
+const hertz = (note: number) => 200 + (note - 36) * 40;
+
+const notes = (page: Page) =>
+  page.evaluate(() => [...(Reflect.get(window, 'machineNotes') as number[])]);
+/** Opens the recorder of a kit, for this many notes in order or for the layout of the OP-XY. */
+async function openKit(page: Page, pads: number | 'layout') {
+  const dialog = await openDrumRecorder(page, 'a whole kit');
+  await connect(dialog, 'machine-midi');
+  await openAdvanced(dialog);
+  await dialog
+    .getByRole('radio', { name: pads === 'layout' ? /^Match the OP-XY layout/ : /^In order/ })
+    .check();
+  for (const [label, value] of [
+    ...(pads === 'layout' ? [] : [['Number of pads', pads] as const]),
+    ['Hold duration', 0.1],
+    ['Release tail', 1.5],
+    ['Between-note settling', 0],
+  ] as const)
+    await dialog.getByLabel(label, { exact: true }).fill(String(value));
+  return dialog;
+}
+/** The test note, which is not counted with the notes of the run. */
+async function hear(page: Page, dialog: Locator) {
+  await hearTestNote(dialog);
+  await page.evaluate(() => {
+    (Reflect.get(window, 'machineNotes') as number[]).pop();
+  });
+}
+async function record(page: Page, dialog: Locator, timeout = 60_000) {
+  if (await startButton(dialog).isDisabled()) await hear(page, dialog);
+  await startButton(dialog).click();
+  await expect(dialog.getByText(/^\d+ of \d+ recorded/)).toBeVisible({ timeout });
+  await expect(startButton(dialog)).toBeEnabled();
+}
+/** For how long a 16-bit WAV file sounds, in seconds, without the quiet around it. */
+function sounding(wav: Buffer) {
+  const channels = wav.readUInt16LE(22),
+    data = wav.indexOf('data') + 8;
+  let first = -1,
+    last = 0;
+  expect(wav.readUInt16LE(34)).toBe(16);
+  for (let at = data, frame = 0; at + 1 < wav.length; at += 2 * channels, frame += 1)
+    if (Math.abs(wav.readInt16LE(at)) > 1_000) {
+      if (first < 0) first = frame;
+      last = frame;
+    }
+  return (last - first) / wav.readUInt32LE(24);
+}
+/**
+ * The pitch of the only sound in a 16-bit WAV file, in hertz. It is that of most of its waves: a busy
+ * machine can lose a few milliseconds of the simulated input, which changes only the wave around it.
+ */
+function pitch(wav: Buffer) {
+  const channels = wav.readUInt16LE(22),
+    rises: number[] = [];
+  let before = 0;
+  for (
+    let at = wav.indexOf('data') + 8, frame = 0;
+    at + 1 < wav.length;
+    at += 2 * channels, frame += 1
+  ) {
+    // prettier-ignore
+    const level = wav.readInt16LE(at);
+    if (before < 0 && level >= 0 && level - before > 100)
+      rises.push(frame - level / (level - before));
+    before = level;
+  }
+  const waves = rises.slice(1).map((rise, index) => rise - rises[index]);
+  waves.sort((one, other) => one - other);
+  return wav.readUInt32LE(24) / waves[Math.floor(waves.length / 2)];
+}
+/** The pads of the exported preset, and how long each of them sounds, or what else is measured. */
+async function exportedPads(page: Page, name: string, measure = sounding) {
+  const field = page.getByRole('textbox', { name: 'Instrument name', exact: true });
+  await field.fill(name);
+  await field.blur();
+  const path = await (await downloadDevicePreset(page)).path(),
+    zip = await JSZip.loadAsync(await readFile(path)),
+    entry = Object.values(zip.files).find((file) => file.name.endsWith('patch.json'))!,
+    patch = JSON.parse(await entry.async('string')) as {
+      regions: { lokey: number; hikey: number; sample: string }[];
+    },
+    result: Array<[number, number]> = [];
+  for (const { lokey, hikey, sample } of patch.regions) {
+    expect(hikey).toBe(lokey);
+    const wav = await Object.values(zip.files)
+      .find((file) => file.name.endsWith(sample))!
+      .async('nodebuffer');
+    result.push([lokey - 52, measure(wav)]);
+  }
+  return result.sort(([a], [b]) => a - b);
+}
+
+test.setTimeout(90_000);
+
+test('a kit with an empty note is recorded, checked, added and exported on the right pads', async ({
+  page,
+}) => {
+  await installDrumMachine(page);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 4);
+  await expect(dialog.getByRole('list', { name: 'Notes and pads' }).getByRole('listitem')).toHaveText([/^Pad 1, .*36.*empty/, /^Pad 2, .*37/, /^Pad 3, .*38/, /^Pad 4, .*39/]); // prettier-ignore
+  await expect(dialog.getByText(/^Notes C1 to D#1 go to pads 1 to 4, in order\./)).toBeVisible();
+  // The test note may hit the empty note, and goes on from there.
+  await dialog.getByLabel('Pad for the test note').selectOption('37');
+  await dialog.getByRole('button', { name: 'Play a test note' }).click();
+  await expect(dialog.getByRole('status').first()).toContainText(/Pad 2, .*stayed silent/, {
+    timeout: 20_000,
+  });
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Try the next pad' }).click();
+  await expect(dialog.getByRole('status').first()).toContainText('Sound received from pad 3', {
+    timeout: 20_000,
+  });
+  await expect(startButton(dialog)).toBeDisabled();
+  await listenToTestNote(dialog);
+  await record(page, dialog);
+  expect(await notes(page)).toEqual([37, 38, 36, 37, 38, 39]);
+  await expect(dialog.getByText('3 of 4 recorded, 1 stayed silent.')).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'Silent notes' })).toContainText('pad 2, ');
+  await expect(dialog.locator('[data-pad-take]')).toHaveCount(3);
+  await addButton(dialog).click();
+  // A pad without a sound is normal, so the window closes and the message names it.
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/^3 sounds added\. Pad 2, .*stayed silent\.$/)).toBeVisible();
+  // The pads are taken now, so the next run asks about them.
+  await openKit(page, 4);
+  await expect(dialog.getByRole('radio', { name: /^Keep/ })).not.toBeChecked();
+  await expect(dialog.getByRole('radio', { name: /^Replace/ })).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const pads = await exportedPads(page, 'Machine');
+  expect(pads.map(([pad]) => pad)).toEqual([1, 3, 4]);
+  for (const [pad, length] of pads)
+    expect(Math.abs(length - seconds(35 + pad)), `pad ${pad}`).toBeLessThan(0.05);
+});
+
+test('it fits small screens and large text, and works with the keyboard', async ({ page }) => {
+  await installDrumMachine(page);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 2);
+  await hear(page, dialog);
+  await startButton(dialog).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Stop recording' })).toBeFocused();
+  await expect(dialog.getByText('1 of 2 recorded, 1 stayed silent.')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(addButton(dialog)).toHaveText('Add 1 sound');
+  await expect(addButton(dialog)).toBeFocused();
+  await addButton(dialog).click();
+  await expect(dialog).toBeHidden();
+  await openKit(page, 1);
+  await dialog.getByRole('radio', { name: /^Replace/ }).check();
+  await record(page, dialog);
+  // Both boxes that a recording can have: a sound to replace, and another recording for the pad.
+  await record(page, dialog);
+  await expect(dialog.locator('[data-pad-take]')).toHaveCount(2);
+  await dialog
+    .getByRole('checkbox', { name: /^Select / })
+    .last()
+    .check();
+  await addButton(dialog).click();
+  await expect(dialog.getByRole('alert')).toHaveCount(1);
+  await expect(dialog.getByRole('alert')).toContainText('meant for pad 1');
+  const parts = dialog.locator(
+    '[data-studio-automatic-panel], [data-advanced], .studio-pad-take, .studio-pad-refusal',
+  );
+  await expect(parts).toHaveCount(5);
+  for (const [width, percent] of [
+    [1280, 100],
+    [390, 100],
+    [320, 100],
+    [390, 200],
+    [320, 200],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.addStyleTag({ content: `html{font-size:${percent}% !important}` });
+    for (const part of await parts.all()) {
+      await part.scrollIntoViewIfNeeded();
+      const layout = await part.evaluate((element) => {
+        const outer = element.getBoundingClientRect(),
+          size = (control: Element) => {
+            const { width, height } = control.getBoundingClientRect();
+            return [control.textContent || control.getAttribute('aria-label'), Math.min(width, height)] as const; // prettier-ignore
+          };
+        return {
+          left: outer.left,
+          right: outer.right,
+          spills: [element, ...element.querySelectorAll('*')]
+            .filter((inner) => {
+              const { right } = inner.getBoundingClientRect(),
+                clipped =
+                  inner.scrollWidth > inner.clientWidth + 1 &&
+                  !['inline', 'contents'].includes(getComputedStyle(inner).display) &&
+                  !inner.matches('input, select, option');
+              return right > outer.right + 1 || clipped;
+            })
+            .map((inner) => inner.outerHTML.slice(0, 120)),
+          targets: [
+            ...element.querySelectorAll('button, summary, select, input[type="number"], label:has(input:is([type="radio"], [type="checkbox"]))'), // prettier-ignore
+          ].map(size),
+        };
+      });
+      const where = `at ${width} px, ${percent}%`;
+      expect(layout.left, `left ${where}`).toBeGreaterThanOrEqual(0);
+      expect(layout.right, `right ${where}`).toBeLessThanOrEqual(width);
+      expect(layout.spills, `text ${where}`).toEqual([]);
+      for (const [name, smallest] of layout.targets)
+        expect(smallest, `${name} ${where}`).toBeGreaterThanOrEqual(44);
+    }
+  }
+});
+
+test('the fields next to each other are level, also below a label of two lines', async ({
+  page,
+}) => {
+  await installDrumMachine(page);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 2);
+  for (const percent of [100, 200]) {
+    await page.addStyleTag({ content: `html{font-size:${percent}% !important}` });
+    for (const width of [1280, 640, 600, 420, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const slanted = await dialog.locator('.studio-guided-fields').evaluateAll((grids) =>
+        grids.flatMap((grid) => {
+          const fields = [...grid.children].map((label) => ({
+            row: Math.round(label.getBoundingClientRect().top),
+            top: label.querySelector('input, select')!.getBoundingClientRect().top,
+            name: label.querySelector('input, select')!.getAttribute('aria-label'),
+          }));
+          return fields.filter(({ row, top }) =>
+            fields.some((other) => other.row === row && other.top < top - 1),
+          );
+        }),
+      );
+      expect(slanted, `at ${width} px, ${percent}%`).toEqual([]);
+    }
+  }
+});
+
+/** The note of each pad of the OP-XY in a General MIDI kit, by pad. */
+const LAYOUT = [36, 35, 38, 40, 37, 39, 54, 70, 42, 75, 46, 69, 45, 51, 47, 49, 50, 56, 81, 41, 64, 76, 63, 73]; // prettier-ignore
+const padBox = (dialog: Locator, pad: number) =>
+    dialog.getByRole('checkbox', { name: new RegExp(`^Record pad ${pad}, `) }),
+  padNote = (dialog: Locator, pad: number) =>
+    dialog.getByRole('spinbutton', { name: new RegExp(`^Note for pad ${pad}, `) });
+/** The pads of the exported preset, each with the note that is heard on it. */
+async function exportedNotes(page: Page, name: string) {
+  return (await exportedPads(page, name, pitch)).map(([pad, measured]) => {
+    const note = Math.round((measured - 200) / 40) + 36;
+    expect(Math.abs(measured - hertz(note)), `the pitch on pad ${pad}`).toBeLessThan(10);
+    return [pad, note];
+  });
+}
+
+test('a General MIDI kit is recorded onto the layout of the OP-XY, each sound on its own key', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await installDrumMachine(page, [], 0.2);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 'layout');
+  await expect(dialog.getByRole('radio', { name: /^Match the OP-XY layout/ })).toBeChecked();
+  await record(page, dialog, 180_000);
+  expect(await notes(page)).toEqual(LAYOUT);
+  await expect(dialog.getByText('24 of 24 recorded.')).toBeVisible();
+  await addButton(dialog).click();
+  await expect(dialog).toBeHidden();
+  expect(await exportedNotes(page, 'Layout')).toEqual(
+    LAYOUT.map((note, index) => [index + 1, note]),
+  );
+});
+
+test('a changed note, a pad left out, a silent note and a pad that is kept go where they belong', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await installDrumMachine(page, [70], 0.2);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 1);
+  // A sound that is on pad 2 before, from another note than that of the pad.
+  await dialog.getByLabel('First note', { exact: true }).fill('60');
+  await dialog.getByLabel('First pad', { exact: true }).fill('2');
+  await record(page, dialog);
+  await addButton(dialog).click();
+  await expect(dialog).toBeHidden();
+
+  await openKit(page, 1);
+  await dialog.getByRole('radio', { name: /^Match the OP-XY layout/ }).check();
+  await dialog.getByRole('radio', { name: /^Keep/ }).check();
+  for (const pad of [5, ...Array.from({ length: 14 }, (_, index) => index + 11)])
+    await padBox(dialog, pad).uncheck();
+  await hear(page, dialog);
+  // The same note twice is refused, and nothing is played.
+  await padNote(dialog, 9).fill('36');
+  await startButton(dialog).click();
+  await expect(dialog.getByRole('alert')).toContainText('MIDI note 36 is chosen for pads 1 and 9');
+  expect(await notes(page)).toEqual([60]);
+  // Start is pressed from the field: the reason above it goes away with that, and the press counts.
+  await padNote(dialog, 9).fill('44');
+  await record(page, dialog);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  expect(await notes(page)).toEqual([60, 36, 38, 40, 39, 54, 70, 44, 75]);
+  await expect(dialog.getByRole('region', { name: 'Silent notes' })).toContainText(
+    'pad 8, shaker, ',
+  );
+  await expect(dialog.locator('[data-pad-take="9"]')).toContainText('Pad 9, closed hi-hat');
+  await addButton(dialog).click();
+  await expect(dialog).toBeHidden();
+
+  // It is still chosen when the recorder is opened again.
+  expect(await exportedNotes(page, 'Changed')).toEqual([
+    [1, 36],
+    [2, 60],
+    [3, 38],
+    [4, 40],
+    [6, 39],
+    [7, 54],
+    [9, 44],
+    [10, 75],
+  ]);
+  await openDrumRecorder(page, 'a whole kit');
+  await openAdvanced(dialog);
+  await expect(padNote(dialog, 9)).toHaveValue('44');
+  await expect(padBox(dialog, 5)).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Put the standard notes back' }).click();
+  await expect(padNote(dialog, 9)).toHaveValue('42');
+});
+
+test('the pads of the layout fit small screens and large text, and work with the keyboard', async ({
+  page,
+}) => {
+  await installDrumMachine(page, [], 0.2);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 'layout'),
+    rows = dialog.getByRole('list', { name: 'Notes and pads' }).getByRole('listitem');
+  await expect(rows).toHaveCount(24);
+  await hear(page, dialog);
+  // The main button is a light surface in the dark recorder, and its name can be read on it.
+  const [ink, surface] = await startButton(dialog).evaluate((button) => {
+    const { color, backgroundColor } = getComputedStyle(button);
+    return [color, backgroundColor].map((value) => Number(/\d+/.exec(value)![0]));
+  });
+  expect(surface - ink).toBeGreaterThan(100);
+  await padBox(dialog, 9).focus();
+  await page.keyboard.press('Space');
+  await expect(padBox(dialog, 9)).not.toBeChecked();
+  await expect(padNote(dialog, 9)).toBeDisabled();
+  await page.keyboard.press('Space');
+  await expect(padBox(dialog, 9)).toBeFocused();
+  await padNote(dialog, 9).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(padNote(dialog, 9)).toHaveValue('43');
+  // Two pads with one note show the longest hint.
+  await padNote(dialog, 9).fill('41');
+  for (const [width, percent] of [
+    [1280, 100],
+    [390, 100],
+    [320, 100],
+    [390, 200],
+    [320, 200],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.addStyleTag({ content: `html{font-size:${percent}% !important}` });
+    const where = `at ${width} px, ${percent}%`,
+      all = await rows.evaluateAll((items) =>
+        items.map((item) => {
+          const outer = item.getBoundingClientRect();
+          return {
+            left: outer.left,
+            right: outer.right,
+            height: outer.height,
+            spills: [...item.querySelectorAll('*')]
+              .filter((inner) => {
+                const { left, right } = inner.getBoundingClientRect();
+                return (
+                  left < outer.left - 1 ||
+                  right > outer.right + 1 ||
+                  (inner.matches('div, label') && inner.scrollWidth > inner.clientWidth + 1)
+                );
+              })
+              .map((inner) => inner.outerHTML.slice(0, 120)),
+            targets: [...item.querySelectorAll('input[type="number"], div > label')].map(
+              (target) => {
+                const box = target.getBoundingClientRect();
+                return Math.min(box.width, box.height);
+              },
+            ),
+          };
+        }),
+      );
+    for (const [index, row] of all.entries()) {
+      expect(row.left, `left of pad ${index + 1} ${where}`).toBeGreaterThanOrEqual(0);
+      expect(row.right, `right of pad ${index + 1} ${where}`).toBeLessThanOrEqual(width);
+      expect(row.spills, `pad ${index + 1} ${where}`).toEqual([]);
+      expect(row.targets).toHaveLength(2);
+      for (const smallest of row.targets)
+        expect(smallest, `pad ${index + 1} ${where}`).toBeGreaterThanOrEqual(44);
+      // On a phone the box, the name and the note of a pad are next to each other.
+      if (width === 390 && percent === 100) expect(row.height).toBeLessThan(110);
+    }
+  }
+});

@@ -1,6 +1,16 @@
 import { test as base, expect, type Page } from './control-audit-test';
-import { applyAudioImport } from './import-helpers';
-import { expectDrumLoaded, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
+import { ADD_SOUNDS, applyAudioImport } from './import-helpers';
+import {
+  drumSound,
+  expectDrumLoaded,
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  openDrumAdvanced,
+  saveToLibrary,
+  instrumentSource,
+  openWorkspace,
+  recordDrumSound,
+} from './workspace-actions';
 
 // Final coverage gaps. Each test reaches a control the current source inventory shows with no recorded
 // interaction, through the same path a user takes, and asserts what the control changed.
@@ -95,73 +105,54 @@ async function drumKitWithPadThree(page: Page, kit: string, file: string) {
   await gotoWorkspace(page, 'drum');
   await page.getByRole('button', { name: /^(SD1 drum key|Pad 3, SD1,)/ }).click();
   await page.getByLabel('Choose audio for pad 3').setInputFiles(tone(file));
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
-  await expect(page.getByRole('heading', { name: `Pad 3 · ${file}` })).toBeVisible();
+  const editor = page.getByRole('region', { name: 'Focused sample editor' });
+  await expect(editor.getByText('Pad 3, snare', { exact: true })).toBeVisible();
+  await expect(editor.getByRole('heading', { name: file, exact: true })).toBeVisible();
+  await openDrumAdvanced(page);
   await expectDrumLoaded(page, 1);
   await instrumentName(page).fill(kit);
   await instrumentName(page).blur();
 }
 
-/** In-app navigation, so the project in memory is the one the transfer page shows. */
-async function openTransfer(page: Page) {
+/** In-app navigation, so the project in memory is the one the copy page shows. */
+async function openCopyPage(page: Page) {
   await page
     .getByRole('navigation', { name: 'Workspace' })
-    .getByRole('button', { name: 'Overview', exact: true })
+    .getByRole('button', { name: 'Copy to OP-XY', exact: true })
     .click();
-  await page.getByRole('button', { name: /^Back up or transfer/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Back up and transfer' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Copy to OP-XY' })).toBeVisible();
 }
 
-test('transfer instrument choice retargets the file actions without losing either project, and Save to library saves the chosen one', async ({
+test('the copy page changes neither instrument, and Save in the editor saves the one that is open', async ({
   page,
 }) => {
   await drumKitWithPadThree(page, 'Gap transfer kit', 'gap-kick.wav');
-  await openTransfer(page);
-  const choice = page.getByRole('combobox', { name: 'Instrument to save or download' });
-  const selected = toolbar(page).locator('.studio-toolbar-instrument');
-  // Arriving from the drum editor preselects the drum kit.
-  await expect(choice).toHaveValue('drum');
-  await expect(selected).toHaveText(
-    'Selected for saving and download: Drum kit — Gap transfer kit',
-  );
-  await expect(
-    page.getByRole('button', { name: 'Return to drum kit editor', exact: true }),
-  ).toBeVisible();
-
-  await choice.selectOption('multisample');
-  await expect(selected).toContainText('Playable instrument — ');
-  await expect(selected).not.toContainText('Gap transfer kit');
+  await openWorkspace(page, 'multisample');
   await expect(instrumentName(page)).not.toHaveValue('Gap transfer kit');
-  await expect(
-    page.getByRole('button', { name: 'Return to multisample editor', exact: true }),
-  ).toBeVisible();
+  await openCopyPage(page);
+  // It asks for no instrument, because nothing on it saves or downloads one.
+  await expect(toolbar(page)).toHaveCount(0);
+  await expect(page.getByRole('combobox')).toHaveCount(1);
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toBeVisible();
 
-  // Switching back shows the drum kit unchanged: choosing an instrument edits neither.
-  await choice.selectOption('drum');
-  await expect(selected).toHaveText(
-    'Selected for saving and download: Drum kit — Gap transfer kit',
-  );
+  await openWorkspace(page, 'drum');
+  await expectDrumLoaded(page, 1);
   await expect(instrumentName(page)).toHaveValue('Gap transfer kit');
-
-  await toolbar(page).getByRole('button', { name: 'Save to library', exact: true }).click();
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Gap transfer kit” to the library in this browser.', {
       exact: true,
     }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Return to drum kit editor', exact: true }).click();
-  await expectDrumLoaded(page, 1);
-  await expect(instrumentName(page)).toHaveValue('Gap transfer kit');
 });
 
-test('transfer Back up project downloads an archive that Open project restores over a later edit', async ({
+test('Back up project on the copy page downloads an archive that Open project restores over a later edit', async ({
   page,
 }, testInfo) => {
   await drumKitWithPadThree(page, 'Gap backup kit', 'gap-snare.wav');
-  await openTransfer(page);
+  await openCopyPage(page);
   const downloading = page.waitForEvent('download');
-  await toolbar(page).getByRole('button', { name: 'Back up project', exact: true }).click();
+  await page.getByRole('button', { name: 'Back up project', exact: true }).click();
   const download = await downloading,
     filename = download.suggestedFilename();
   await expect(
@@ -174,65 +165,48 @@ test('transfer Back up project downloads an archive that Open project restores o
   await download.saveAs(saved);
 
   // Edit after the backup so restoring it has something visible to undo.
+  await openWorkspace(page, 'drum');
   await instrumentName(page).fill('Edited after backup');
   await instrumentName(page).blur();
-  await expect(toolbar(page).locator('.studio-toolbar-instrument')).toContainText(
-    'Edited after backup',
-  );
+  await openCopyPage(page);
 
   const choosing = page.waitForEvent('filechooser');
-  await toolbar(page).getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await (await choosing).setFiles(saved);
-  await expect(instrumentName(page)).toHaveValue('Gap backup kit', { timeout: 15_000 });
+  await expect(page.getByText(/^Opened project backup /)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/^Could not open project:/)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Return to drum kit editor', exact: true }).click();
+  await openWorkspace(page, 'drum');
+  await expect(instrumentName(page)).toHaveValue('Gap backup kit');
   await expectDrumLoaded(page, 1);
   await expect(page.getByRole('button', { name: /^(SD1 drum key|Pad 3, SD1,)/ })).toBeVisible();
 });
 
-test('drum-recording entries: the overview setup guide opens the kit steps and the guided card opens the editor with the recorder', async ({
+test('drum-recording entries: the old address of the setup guide opens Overview, and the kit has the recorder among its sources', async ({
   page,
   guard,
 }) => {
-  await page.goto('/');
+  await page.goto('/#/studio/setup');
   await expect(overviewHeading(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Setup guide: record a drum sound', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Build your kit' })).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#/studio/setup');
-  await expect(
-    page.getByRole('button', { name: 'Open editor and Record takes', exact: true }),
-  ).toBeVisible();
-
-  await page.getByRole('button', { name: '← Back', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'What would you like to make?' }),
-  ).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#/studio/create');
-  await page.getByRole('button', { name: /^Record a drum sound/ }).click();
-  // The card goes straight to the drum editor with the recorder open, not to the setup steps.
+  await expect(page).toHaveURL(/#\/studio\/overview$/);
+  await recordDrumSound(page);
   await expectDrumLoaded(page, 0);
-  await expect(page.getByRole('dialog', { name: 'Record takes' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1, name: 'Build your kit' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Record one sound', exact: true })).toBeVisible();
   expect(
     guard.deviceRequests.filter((kind) => kind === 'midi'),
     'opening the recorder never asks for MIDI',
   ).toEqual([]);
 });
 
-test('drum focus: Zoom and edit waveform saves a shorter playback end, and Replace opens a chooser that swaps the pad sound', async ({
+test('drum focus: Trim saves a shorter playback end, and Replace opens a chooser that swaps the pad sound', async ({
   page,
 }) => {
   await drumKitWithPadThree(page, 'Gap focus kit', 'gap-old.wav');
   const focus = page.getByRole('region', { name: 'Focused sample editor' });
-  const playbackEnd = focus.getByLabel('Playback end (seconds)');
+  const playbackEnd = drumSound(page).getByLabel('Playback end (seconds)');
   const before = Number(await playbackEnd.inputValue());
   expect(before).toBeGreaterThan(0.5);
 
-  // The explicit button in the action row, not the waveform's own zoom affordance.
-  await focus
-    .locator('.studio-action-row')
-    .getByRole('button', { name: 'Zoom and edit waveform', exact: true })
-    .click();
+  await focus.getByRole('button', { name: 'Trim', exact: true }).click();
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   const endFrames = zoom.getByLabel('Playback end frames');
   await expect.poll(async () => Number(await endFrames.inputValue())).toBeGreaterThan(1);
@@ -252,12 +226,12 @@ test('drum focus: Zoom and edit waveform saves a shorter playback end, and Repla
   await (await choosing).setFiles(tone('gap-new.wav', 440));
   const review = page.getByRole('dialog', { name: 'Import audio' });
   await expect(review.getByLabel('Destination for gap-new.wav')).toHaveValue('replace:2');
-  await review.getByRole('button', { name: 'Add selected sounds' }).click();
+  await review.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(review).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'Pad 3 · gap-new.wav' })).toBeVisible();
+  await expect(focus.getByRole('heading', { name: 'gap-new.wav', exact: true })).toBeVisible();
   await expect(
     page
-      .getByRole('region', { name: 'Unassigned sounds' })
+      .getByRole('region', { name: 'Sounds without a pad' })
       .getByRole('button', { name: 'gap-old.wav', exact: true }),
   ).toBeVisible();
   await expectDrumLoaded(page, 1);
@@ -271,10 +245,10 @@ test('multisample focus: Zoom and edit waveform opens the loop editor, and Cance
   await page.getByLabel('choose multisample audio files').setInputFiles(tone('gap-C4.wav'));
   await applyAudioImport(page);
   await expectMultisampleLoaded(page, 1);
-  const editor = page.getByRole('region', { name: 'Focused multisample editor' });
+  const editor = page.getByRole('region', { name: 'Chosen recording' });
   const open = editor
     .locator('.studio-action-row')
-    .getByRole('button', { name: 'Edit section', exact: true });
+    .getByRole('button', { name: 'Trim', exact: true });
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
 
   await open.click();
@@ -341,52 +315,42 @@ test('Support: failed post loading offers the direct Patreon link, and the back 
   expect(new URL(page.url()).hash).toBe('#/studio/overview');
 });
 
-test('guided automatic recording: Optional MIDI details keeps separate settings per routing example without asking for a device', async ({
+test('the instrument recorder: Advanced keeps separate settings for each saved setup without asking for a device', async ({
   page,
   guard,
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-  await page.getByRole('button', { name: /A hardware instrument/ }).click();
-  await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(
-    recorder.getByRole('heading', { name: 'Connect and check', exact: true }),
-  ).toBeVisible();
-  const details = recorder
-    .locator('details')
-    .filter({ has: page.locator('summary', { hasText: 'Optional MIDI details' }) });
-  const checklist = recorder
-    .locator('details')
-    .filter({ has: page.locator('summary', { hasText: 'Connection checklist' }) });
-  const profile = details.getByLabel('Routing profile'),
+  await instrumentSource(page, 'Record an instrument').click();
+  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
+  await expect(recorder.getByRole('heading', { name: '1. Connect', exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  const details = recorder.locator('details[data-advanced]'),
+    line = details.locator('summary');
+  const profile = details.getByLabel('Saved setup'),
     channel = details.getByLabel('MIDI channel', { exact: true });
   await expect(details).toHaveJSProperty('open', false);
+  await expect(line).toHaveText('Advanced standard settings');
   await expect(profile).toBeHidden();
 
-  await details.locator('summary').click();
+  await line.click();
   await expect(details).toHaveJSProperty('open', true);
   await expect(profile).toHaveValue('custom');
   await expect(channel).toHaveValue('1');
-  await checklist.locator('summary').click();
-  await expect(checklist.getByRole('listitem')).toHaveCount(2);
+  // The help with the connection is for every way to connect.
+  await expect(details.getByRole('listitem')).toHaveCount(3);
 
   await profile.selectOption('nina-digitakt');
-  await expect(details).toContainText(
-    'Example: connect MIDI to the synth and choose the audio input that carries the synth’s sound back.',
-  );
-  await expect(
-    checklist.getByRole('listitem'),
-    'the checklist follows the chosen example',
-  ).toHaveCount(3);
   await channel.fill('5');
   await channel.blur();
   await expect(channel).toHaveValue('5');
+  // The closed line tells it: another setup, and the channel in it.
+  await expect(line).toHaveText('Advanced 2 changed');
 
-  // Each routing example remembers its own settings.
+  // Each setup remembers its own settings.
   await profile.selectOption('custom');
   await expect(channel).toHaveValue('1');
-  await expect(checklist.getByRole('listitem')).toHaveCount(2);
   await profile.selectOption('nina-digitakt');
   await expect(channel).toHaveValue('5');
   await expect
@@ -409,8 +373,8 @@ test('guided automatic recording: Optional MIDI details keeps separate settings 
     )
     .toEqual({ profile: 'nina-digitakt', hardware: 5, custom: 1 });
 
-  // Nothing here is a sound check, so recording stays locked and no MIDI permission was requested.
-  await expect(recorder.getByRole('button', { name: 'Continue to record' })).toBeDisabled();
+  // Nothing here is a test note, so Start stays closed and no MIDI permission was requested.
+  await expect(recorder.getByRole('button', { name: 'Start recording' })).toBeDisabled();
   expect(
     guard.deviceRequests.filter((kind) => kind === 'midi'),
     'these details never ask for MIDI',
@@ -426,17 +390,13 @@ test('an empty keyboard note targets the adjacent Add sounds chooser and imports
   await page.getByRole('button', { name: 'Add sounds to MIDI 73', exact: true }).click();
   await (await choosing).setFiles(tone('no-pitch-in-name.wav'));
   const review = page.getByRole('dialog', { name: 'Import audio' });
-  await expect(
-    review.getByRole('button', { name: 'Yes, assign to C#4', exact: true }),
-  ).toBeVisible();
-  await review.getByRole('button', { name: 'Yes, assign to C#4', exact: true }).click();
-  await review.getByRole('button', { name: 'Add selected sounds' }).click();
+  // The key that was chosen counts, whatever is heard in the file.
+  await expect(review.getByText('Assigned to C#4', { exact: true })).toBeVisible();
+  await review.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(review).toBeHidden();
   await expectMultisampleLoaded(page, 1);
   await expect(
-    page
-      .getByRole('region', { name: 'Focused multisample editor' })
-      .getByText('Assigned to C#4', { exact: true }),
+    page.getByRole('region', { name: 'Chosen recording' }).getByText('Key C#4', { exact: true }),
   ).toBeVisible();
 });
 
@@ -444,8 +404,7 @@ test('a search miss in Favorites can switch to all presets and clear the query w
   page,
 }) => {
   await drumKitWithPadThree(page, 'Gap favorite kit', 'gap-favorite.wav');
-  await openTransfer(page);
-  await toolbar(page).getByRole('button', { name: 'Save to library', exact: true }).click();
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Gap favorite kit” to the library in this browser.', {
       exact: true,
@@ -482,30 +441,25 @@ test('focused drum audition starts audio and direction changes are undoable', as
     AudioBufferSourceNode.prototype.start = function (
       ...args: Parameters<AudioBufferSourceNode['start']>
     ) {
+      original.apply(this, args);
       Reflect.set(window, 'gapAuditions', Reflect.get(window, 'gapAuditions') + 1);
-      return original.apply(this, args);
     };
   });
   await drumKitWithPadThree(page, 'Gap audition kit', 'gap-audition.wav');
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
-  await editor.getByRole('button', { name: 'Play selected', exact: true }).click();
+  await editor.getByRole('button', { name: 'Listen', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => Reflect.get(window, 'gapAuditions')))
     .toBeGreaterThan(0);
-  await editor.getByRole('button', { name: 'Forward', exact: true }).click();
-  await expect(editor.getByRole('button', { name: 'Reverse', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await drumSound(page).getByRole('button', { name: 'Forward', exact: true }).click();
+  await expect(
+    drumSound(page).getByRole('button', { name: 'Reverse', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(editor.getByRole('button', { name: 'Forward', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
-  await editor
-    .locator('canvas')
-    .first()
-    .click({ position: { x: 40, y: 45 } });
+  await expect(
+    drumSound(page).getByRole('button', { name: 'Forward', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'false');
+  await editor.getByRole('button', { name: 'Trim', exact: true }).click();
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   await expect(zoom).toBeVisible();
   await zoom.getByRole('button', { name: 'Cancel', exact: true }).click();

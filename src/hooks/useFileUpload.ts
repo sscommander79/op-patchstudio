@@ -3,7 +3,7 @@ import { nativeRateFailure } from '../utils/nativeAudioDecoder';
 import { useEffect, useRef } from 'react';
 import { useMultisampleRootChoice } from '../components/multisample/useMultisampleRootChoice';
 import { useCallback } from 'react';
-import { useAppContext } from '../context/AppContext';
+import { useAppContext, type DrumSample, type MultisampleFile } from '../context/AppContext';
 import { readAudioMetadata } from '../utils/audioFormats';
 
 export function useFileUpload() {
@@ -94,15 +94,15 @@ export function useFileUpload() {
   );
 
   const clearDrumSample = useCallback(
-    (index: number) => {
-      dispatch({ type: 'CLEAR_DRUM_SAMPLE', payload: index });
+    (index: number, expected?: DrumSample, projectGeneration?: number) => {
+      dispatch({ type: 'CLEAR_DRUM_SAMPLE', payload: index, expected, projectGeneration });
     },
     [dispatch],
   );
 
   const clearMultisampleFile = useCallback(
-    (index: number) => {
-      dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: index });
+    (index: number, expected?: MultisampleFile, projectGeneration?: number) => {
+      dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: index, expected, projectGeneration });
     },
     [dispatch],
   );

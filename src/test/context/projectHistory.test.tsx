@@ -1,12 +1,15 @@
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { presetImportActions } from '../utils/testHelpers';
 import {
   AppContextProvider,
+  appReducer,
   initialState,
   useAppContext,
   useProjectHistory,
   type AppAction,
 } from '../../context/AppContext';
+import { createHistory, reduceHistory } from '../../utils/projectHistory';
 
 const wrapper = AppContextProvider;
 describe('project history through the real context', () => {
@@ -31,6 +34,20 @@ describe('project history through the real context', () => {
     send({ type: 'UNDO' });
     send({ type: 'SET_DRUM_PRESET_NAME', payload: 'Kit B' });
     expect(result.current.canRedo).toBe(false);
+  });
+  it('copies the project once for a held slider, not at every step', () => {
+    let history = createHistory(initialState);
+    const send = (action: AppAction) => (history = reduceHistory(history, action, appReducer)),
+      copies = vi.spyOn(globalThis, 'structuredClone');
+    send({ type: 'BEGIN_EDIT', payload: 'slider' });
+    const forOneProject = copies.mock.calls.length;
+    for (let gain = 1; gain <= 20; gain += 1) send({ type: 'SET_MULTISAMPLE_GAIN', payload: gain });
+    send({ type: 'END_EDIT', payload: 'slider' });
+    const { length } = copies.mock.calls;
+    copies.mockRestore();
+    expect(length / forOneProject).toBe(1);
+    expect(history.past).toHaveLength(1);
+    expect(send({ type: 'UNDO' }).present.multisampleSettings.gain).toBe(0);
   });
   it('groups explicit gestures and compound imports independently', () => {
     const { result } = renderHook(() => ({ ...useAppContext(), ...useProjectHistory() }), {
@@ -288,14 +305,17 @@ describe('project history through the real context', () => {
       type: 'RESTORE_SESSION',
       payload: { ...initialState, drumSamples: [], multisampleFiles: [tone] },
     });
-    const first = { regions: [{ sample: 'tone.wav', framecount: 100, 'loop.crossfade': 25 }] };
-    const second = { regions: [{ sample: 'tone.wav', framecount: 100, 'loop.crossfade': 90 }] };
-    send({ type: 'IMPORT_MULTISAMPLE_PRESET', payload: first });
+    const load = (raw: number) =>
+      presetImportActions({
+        type: 'multisampler',
+        regions: [{ sample: 'tone.wav', framecount: 100, 'loop.crossfade': raw }],
+      }).forEach(send);
+    load(25);
     expect(result.current.state.multisampleFiles[0].loopCrossfade).toMatchObject({
       fraction: 0.25,
       importedRaw: 25,
     });
-    send({ type: 'IMPORT_MULTISAMPLE_PRESET', payload: second });
+    load(90);
     expect(result.current.state.multisampleFiles[0].loopCrossfade).toMatchObject({
       fraction: 0.9,
       importedRaw: 90,
@@ -309,7 +329,7 @@ describe('project history through the real context', () => {
       type: 'UPDATE_MULTISAMPLE_FILE',
       payload: { index: 0, updates: { loopCrossfade: { fraction: 0.4 } } },
     });
-    send({ type: 'IMPORT_MULTISAMPLE_PRESET', payload: second });
+    load(90);
     expect(result.current.state.multisampleFiles[0].loopCrossfade).toMatchObject({
       fraction: 0.9,
       importedRaw: 90,

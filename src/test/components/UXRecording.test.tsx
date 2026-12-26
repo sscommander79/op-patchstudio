@@ -1,19 +1,16 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useState } from 'react';
 import { AppContextProvider } from '../../context/AppContext';
-import {
-  AutoSamplingPanel,
-  type GuidedSamplingStep,
-} from '../../components/common/AutoSamplingPanel';
-import { RecordingModal, type GuidedRecordingIntent } from '../../components/common/RecordingModal';
+import { AutoSamplingPanel } from '../../components/common/AutoSamplingPanel';
+import { RecordingModal, type RecordingStart } from '../../components/common/RecordingModal';
 import { StemRecordingModal } from '../../components/common/StemRecordingModal';
 import { StemCaptureEngine } from '../../audio/recording/stemCapture';
 import type { AutoCapture, AutoCaptureCallbacks } from '../../audio/recording/autoSampler';
 import type { SessionTake } from '../../audio/recording/captureSession';
 import type { StemMidiAccess } from '../../audio/recording/stemBrowser';
 import { midiRoutes } from '../../midi/routeLease';
+import { connectInput, connectRoute, hearTestNote, startAutomatic } from '../connect';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -96,7 +93,6 @@ vi.mock('../../audio/recording/captureSession', () => ({
   },
 }));
 
-const autoSamplingKey = 'op-patchstudio:auto-sampling:v1';
 const quickSettings = {
   startNote: 48,
   endNote: 72,
@@ -144,8 +140,8 @@ function audibleCapture(cb: AutoCaptureCallbacks): AutoCapture {
     dispose: vi.fn(async () => {}),
   };
 }
-function openDetails(summaryText: string) {
-  const details = screen.getByText(summaryText).closest('details') as HTMLDetailsElement;
+function openAdvanced() {
+  const details = document.querySelector<HTMLDetailsElement>('details[data-advanced]')!;
   act(() => {
     details.open = true;
   });
@@ -166,13 +162,12 @@ describe('automatic recording check and plan', () => {
     await waitFor(() => expect(midiRoutes.current('virtual')).toBeUndefined());
   });
 
-  function Guided({ audition }: { audition: (buffer: AudioBuffer) => void }) {
-    const [step, setStep] = useState<GuidedSamplingStep>('connect');
+  function Panel({ audition }: { audition: (buffer: AudioBuffer) => Promise<boolean> }) {
     return (
       <AutoSamplingPanel
-        guidedStep={step}
-        onGuidedStepChange={setStep}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -185,54 +180,46 @@ describe('automatic recording check and plan', () => {
     );
   }
 
-  it('sends MIDI for Play a test note and only plays back the recording for Listen to test recording', async () => {
+  it('sends MIDI for Play a test note and only plays back the recording for Listen to it', async () => {
     vi.mocked(localStorage.getItem).mockReturnValue(storedRoutes(''));
-    const audition = vi.fn(),
+    const audition = vi.fn(async () => true),
       user = userEvent.setup();
-    render(<Guided audition={audition} />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
-    await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
-    expect(
-      screen.queryByRole('button', { name: 'Listen to test recording' }),
-    ).not.toBeInTheDocument();
+    render(<Panel audition={audition} />);
+    await user.click(connectRoute());
+    await user.selectOptions(screen.getByLabelText('Notes go to (MIDI)'), 'virtual');
+    expect(screen.queryByRole('button', { name: 'Listen to it' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Listen to test recording' })).toBeEnabled(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Listen to it' })).toBeEnabled());
     expect(midi.outputs[0].send.mock.calls.map((call) => call[0])).toEqual([
       [0x90, 48, 100],
       [0x80, 48, 0],
     ]);
     expect(audition).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Listen to test recording' }));
+    await user.click(screen.getByRole('button', { name: 'Listen to it' }));
     expect(audition).toHaveBeenCalledOnce();
     expect(midi.outputs[0].send).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the plan and the confirmed check when optional details are opened, and still invalidates on a timing change', async () => {
+  it('keeps the plan and the test note that was heard when Advanced is opened, and needs a new one after a change of the timing', async () => {
     vi.mocked(localStorage.getItem).mockReturnValue(storedRoutes(''));
     const user = userEvent.setup();
-    render(<Guided audition={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
-    await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
-    await user.click(screen.getByRole('button', { name: 'Play a test note' }));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Listen to test recording' })).toBeEnabled(),
-    );
-    await user.click(screen.getByRole('checkbox', { name: /intended instrument/i }));
-    expect(openDetails('Optional MIDI details').open).toBe(true);
-    expect(screen.getByRole('button', { name: 'Continue to record' })).toBeEnabled();
-    expect(screen.getByRole('checkbox', { name: /intended instrument/i })).toBeChecked();
-    await user.click(screen.getByRole('button', { name: 'Continue to record' }));
-    openDetails('Optional timing details');
-    expect(screen.getByLabelText('Start note')).toHaveValue(48);
-    expect(screen.getByLabelText('End note')).toHaveValue(72);
+    render(<Panel audition={async () => true} />);
+    await user.click(connectRoute());
+    await user.selectOptions(screen.getByLabelText('Notes go to (MIDI)'), 'virtual');
+    expect(startAutomatic()).toBeDisabled();
+    await hearTestNote(user);
+    expect(openAdvanced().open).toBe(true);
+    expect(screen.getByLabelText('Lowest note')).toHaveValue(48);
+    expect(screen.getByLabelText('Highest note')).toHaveValue(72);
     expect(screen.getByLabelText('Note step')).toHaveValue(6);
-    expect(screen.getByRole('button', { name: 'Start automatic recording' })).toBeEnabled();
+    expect(startAutomatic()).toBeEnabled();
     await user.clear(screen.getByLabelText('Release tail'));
     await user.type(screen.getByLabelText('Release tail'), '1');
-    expect(screen.getByRole('button', { name: 'Start automatic recording' })).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent(/no longer valid/i);
+    await user.tab();
+    expect(startAutomatic()).toBeDisabled();
+    expect(document.querySelector('[data-starts-after]')).toHaveTextContent(
+      'Play the test note first, then listen to it.',
+    );
   });
 
   it('retains finished notes after a hard failure and records only a requested missing note', async () => {
@@ -243,11 +230,14 @@ describe('automatic recording check and plan', () => {
     const createCapture = (cb: AutoCaptureCallbacks) => {
       attempt += 1;
       const capture = audibleCapture(cb);
-      return attempt === 2 ? { ...capture, enableInput: async () => false } : capture;
+      // The test note is the first one.
+      return attempt === 3 ? { ...capture, enableInput: async () => false } : capture;
     };
     render(
       <AutoSamplingPanel
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -255,11 +245,14 @@ describe('automatic recording check and plan', () => {
         createCapture={createCapture}
         onTake={onTake}
         onRunningChange={vi.fn()}
+        onAuditionCheck={async () => true}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
-    await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
-    await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
+    await user.click(connectRoute());
+    await user.selectOptions(screen.getByLabelText('Notes go to (MIDI)'), 'virtual');
+    await hearTestNote(user);
+    midi.outputs[0].send.mockClear();
+    await user.click(startAutomatic());
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Record missing MIDI note 54' })).toBeEnabled(),
     );
@@ -271,7 +264,7 @@ describe('automatic recording check and plan', () => {
     await user.click(screen.getByRole('button', { name: 'Record missing MIDI note 54' }));
     await waitFor(() => expect(onTake).toHaveBeenCalledTimes(2));
     expect(onTake.mock.calls[1][0].rootNote).toBe(54);
-    expect(onTake.mock.calls[1][1]).toBe(false);
+    expect(onTake.mock.calls[1][1]).toBeUndefined();
     expect(screen.getByRole('button', { name: 'Record missing MIDI note 60' })).toBeEnabled();
     expect(
       screen.queryByRole('button', { name: 'Record missing MIDI note 54' }),
@@ -290,6 +283,8 @@ describe('automatic recording check and plan', () => {
         <AutoSamplingPanel
           noteLabel={(note) => `N${note}`}
           audioDeviceId="synthetic"
+          audioSelectionVersion={1}
+          audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
           disabled={false}
           retainedCount={0}
           retainedBytes={0}
@@ -300,13 +295,20 @@ describe('automatic recording check and plan', () => {
         />,
       );
     const range = container.querySelector('[data-studio-range-summary]');
-    expect(range).toHaveTextContent(
-      'Records 5 notes from N48 (MIDI 48) to N72 (MIDI 72), every 6 semitones',
-    );
-    expect(range).not.toHaveTextContent(/limited to/);
+    expect(range).toHaveTextContent('5 notes, N48 (MIDI 48) to N72 (MIDI 72). At most about');
+    expect(range).not.toHaveTextContent(/at most 24 notes/);
     await user.clear(screen.getByLabelText('Note step'));
     await user.type(screen.getByLabelText('Note step'), '1');
-    expect(range).toHaveTextContent(/limited to 24 notes/);
+    await user.tab();
+    // The reason stands beside Start, and leads to the step.
+    const problem = () => container.querySelector('[data-start-problem]');
+    expect(problem()).toHaveTextContent(/^One recording can have at most 24 notes/);
+    expect(problem()).not.toHaveAttribute('role');
+    await user.click(screen.getByRole('button', { name: 'Open it' }));
+    expect(screen.getByLabelText('Note step')).toHaveFocus();
+    await user.clear(screen.getByLabelText('Note step'));
+    await user.type(screen.getByLabelText('Note step'), '6{Enter}');
+    expect(problem()).toBeNull();
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
   });
 });
@@ -332,7 +334,13 @@ describe('recording dialog presentation', () => {
   });
   afterEach(() => cleanup());
 
-  function Manual({ instrument = 'drum' }: { instrument?: 'drum' | 'multisample' }) {
+  function Recorder({
+    instrument = 'drum',
+    start = 'one',
+  }: {
+    instrument?: 'drum' | 'multisample';
+    start?: RecordingStart;
+  }) {
     return (
       <AppContextProvider>
         <RecordingModal
@@ -340,86 +348,105 @@ describe('recording dialog presentation', () => {
           onClose={vi.fn()}
           instrument={instrument}
           target={instrument === 'drum' ? { kind: 'drum' } : { kind: 'multisample', rootNote: 64 }}
+          start={start}
         />
       </AppContextProvider>
     );
   }
-  function GuidedModal({ source }: { source: GuidedRecordingIntent['source'] }) {
-    return (
-      <AppContextProvider>
-        <RecordingModal
-          isOpen
-          onClose={vi.fn()}
-          instrument="multisample"
-          target={{ kind: 'multisample' }}
-          guidedIntent={{ source, requestId: 1 }}
-        />
-      </AppContextProvider>
-    );
-  }
-
   it('offers one start action that follows how recording starts', async () => {
     const user = userEvent.setup();
-    render(<Manual />);
+    render(<Recorder />);
     expect(screen.getByRole('button', { name: 'Start recording' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Wait for sound' })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Recording starts'), 'sound');
     expect(screen.queryByRole('button', { name: 'Start recording' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Wait for sound' }));
-    expect(await screen.findByLabelText('Name for take take-1')).toHaveValue('Take 1');
+    expect(await screen.findByLabelText('Name of 1 of 1')).toHaveValue('Recording 1');
   });
 
-  it('reports the input state in the status row and keeps technical settings in a closed disclosure', async () => {
+  it('reports the state of the sound and keeps technical settings in a closed disclosure', async () => {
     const user = userEvent.setup(),
-      { container } = render(<Manual />);
+      { container } = render(<Recorder />);
     const status = container.ownerDocument.querySelector(
       '[data-studio-recording-status]',
     ) as HTMLElement;
     expect(status).toHaveAttribute('data-capture-state', 'idle');
     expect(
-      (screen.getByLabelText('Maximum take length').closest('details') as HTMLDetailsElement).open,
+      (screen.getByLabelText('Longest recording').closest('details') as HTMLDetailsElement).open,
     ).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Enable input' }));
+    await user.click(connectInput());
     await waitFor(() => expect(status).toHaveAttribute('data-capture-state', 'monitoring'));
-    expect(status).toHaveTextContent(/on and ready/);
-    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
-    await waitFor(() => expect(status).toHaveAttribute('data-capture-state', 'stopped'));
+    expect(screen.getByText('Sound: on and ready')).toBeVisible();
+    await user.click(connectInput());
+    await waitFor(() => expect(status).toHaveAttribute('data-capture-state', 'idle'));
   });
 
-  it('shows the note name beside a reviewed take and follows root-note edits', async () => {
+  it('shows the note name beside a recording and follows a change of its note', async () => {
     const user = userEvent.setup();
-    render(<Manual instrument="multisample" />);
+    render(<Recorder instrument="multisample" />);
     await user.click(screen.getByRole('button', { name: 'Start recording' }));
-    const root = await screen.findByLabelText('Root note for take take-1');
+    await user.click(await screen.findByRole('button', { name: /^Change .* 1 of 1$/ }));
+    const root = screen.getByLabelText('Note number of 1 of 1');
     expect(root).toHaveValue(64);
-    expect(screen.getByText(/^Assigned to E-?\d$/)).toBeInTheDocument();
+    expect(screen.getByText(/^on E-?\d$/)).toBeVisible();
     await user.clear(root);
     await user.type(root, '65');
-    expect(screen.getByText(/^Assigned to F-?\d$/)).toBeInTheDocument();
+    // Stored when the field is left, not 6 on the way.
+    expect(screen.getByText(/^on E-?\d$/)).toBeVisible();
+    await user.tab();
+    expect(screen.getByText(/^on F-?\d$/)).toBeVisible();
+    expect(screen.getByText(/^Assigned to F-?\d$/)).toBeVisible();
   });
 
-  it('moves the guided steps from Connect to Check once a MIDI route is chosen and names where the sound is picked', async () => {
-    vi.mocked(localStorage.getItem).mockImplementation((key) =>
-      key === autoSamplingKey ? storedRoutes('virtual') : null,
+  it('shows the three steps on one page, for a kit, an instrument and one sound', () => {
+    for (const [shown, title] of [
+      [<Recorder key="kit" start="kit" />, 'Record a whole kit'],
+      [
+        <Recorder key="instrument" instrument="multisample" start="instrument" />,
+        'Record an instrument',
+      ],
+      [<Recorder key="one" />, 'Record one sound'],
+    ] as const) {
+      render(shown);
+      const dialog = within(screen.getByRole('dialog', { name: title }));
+      expect(
+        dialog
+          .getAllByRole('heading', { level: 3 })
+          .map(({ textContent }) => textContent)
+          .filter((text) => /^\d/.test(text!)),
+      ).toEqual(['1. Connect', '2. Check', '3. Record']);
+      expect(document.querySelectorAll('details[data-advanced]')).toHaveLength(1);
+      cleanup();
+    }
+  });
+
+  it.each([
+    ['kit', 'drum', 2],
+    ['instrument', 'multisample', 4],
+  ] as const)('shows only what is needed before Start: %s', (start, instrument, count) => {
+    render(<Recorder instrument={instrument} start={start} />);
+    const fields = [
+      ...screen.getByRole('dialog').querySelectorAll('input, select, textarea'),
+    ].filter((field) => !field.closest('details:not([open]), [hidden]'));
+    expect(fields.map((field) => field.getAttribute('aria-label'))).toHaveLength(count);
+  });
+
+  it('keeps what was recorded and its place when the other way to record is chosen', async () => {
+    const user = userEvent.setup();
+    render(<Recorder instrument="multisample" />);
+    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    await screen.findByLabelText('Name of 1 of 1');
+    const row = () => screen.getByRole('group', { name: 'Recording E3, 1 of 1' });
+    expect(row()).toBeVisible();
+    await user.click(connectInput());
+    await user.click(screen.getByRole('button', { name: 'Let the app play the notes' }));
+    expect(screen.getByRole('dialog', { name: 'Record an instrument' })).toBeVisible();
+    expect(row()).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Play the notes yourself' }));
+    expect(screen.getByRole('dialog', { name: 'Record one sound' })).toHaveTextContent(
+      'You play the sound for the E3 key, and the app records it.',
     );
-    const user = userEvent.setup(),
-      hardware = render(<GuidedModal source="hardware" />);
-    const steps = screen.getByRole('navigation', { name: 'Automatic multisampling steps' });
-    expect(within(steps).getByText('1. Connect')).toHaveAttribute('aria-current', 'step');
-    expect(within(steps).getByText('2. Check')).not.toHaveAttribute('aria-current');
-    expect(document.querySelector('[data-studio-pick-sound]')).toHaveTextContent(/on your synth/i);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
-    await waitFor(() =>
-      expect(within(steps).getByText('2. Check')).toHaveAttribute('aria-current', 'step'),
-    );
-    expect(within(steps).getByText('1. Connect')).toHaveAttribute('data-complete', 'true');
-    hardware.unmount();
-    render(<GuidedModal source="software" />);
-    const dialog = screen.getByRole('dialog', { name: 'Record takes' });
-    expect(document.querySelector('[data-studio-pick-sound]')).toHaveTextContent(
-      /in your music software/i,
-    );
-    expect(dialog).not.toHaveTextContent(/\bDAW\b|\bhost\b/i);
+    expect(row()).toBeVisible();
   });
 });
 
@@ -462,9 +489,9 @@ describe('track recorder Stop and Close', () => {
     const onClose = vi.fn();
     try {
       render(<StemRecordingModal isOpen onClose={onClose} onSlice={vi.fn()} />);
-      const closeButtons = () => screen.getAllByRole('button', { name: 'Close' });
+      const close = () => screen.getByRole('button', { name: 'Close' });
       expect(screen.getByRole('button', { name: 'Stop recording' })).toBeDisabled();
-      for (const close of closeButtons()) expect(close).toBeEnabled();
+      expect(close()).toBeEnabled();
       await userEvent.click(screen.getByRole('button', { name: 'Enable MIDI' }));
       await userEvent.selectOptions(screen.getByLabelText('MIDI output'), 'xy');
       await screen.findByRole('option', { name: 'OP-XY input' });
@@ -475,16 +502,14 @@ describe('track recorder Stop and Close', () => {
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Stop recording' })).toBeEnabled(),
       );
-      for (const close of closeButtons()) expect(close).toBeDisabled();
+      expect(close()).toBeDisabled();
       expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
-      await waitFor(() => {
-        for (const close of closeButtons()) expect(close).toBeEnabled();
-      });
+      await waitFor(() => expect(close()).toBeEnabled());
       expect(cancel).toHaveBeenCalledOnce();
       expect(onClose).not.toHaveBeenCalled();
       expect(screen.getByRole('dialog', { name: 'Record OP-XY tracks' })).toBeInTheDocument();
-      await userEvent.click(closeButtons()[0]);
+      await userEvent.click(close());
       expect(onClose).toHaveBeenCalledOnce();
     } finally {
       run.mockRestore();

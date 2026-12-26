@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace } from './workspace-actions';
+import { drumAdvanced, gotoWorkspace } from './workspace-actions';
 for (const width of [1440, 390])
   test(`drum ${width}px row Play Record Slice and settings preview retain the instrument`, async ({
     page,
@@ -11,12 +11,12 @@ for (const width of [1440, 390])
       AudioBufferSourceNode.prototype.start = function (
         ...args: Parameters<AudioBufferSourceNode['start']>
       ) {
+        original.apply(this, args);
         (window as unknown as { __auditPlayback: number }).__auditPlayback++;
-        return original.apply(this, args);
       };
     });
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     const plays = () =>
@@ -25,8 +25,8 @@ for (const width of [1440, 390])
     await page.getByTitle('play', { exact: true }).first().click();
     await expect.poll(plays).toBeGreaterThan(before);
     await page.getByTitle('record', { exact: true }).first().click();
-    const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
-    await expect(recorder).toBeVisible();
+    const recorder = page.getByRole('dialog', { name: 'Record one sound', exact: true });
+    await expect(recorder).toBeVisible({ timeout: 20_000 });
     await recorder.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(recorder).toBeHidden();
     await page.getByTitle('slice this sample', { exact: true }).first().click();

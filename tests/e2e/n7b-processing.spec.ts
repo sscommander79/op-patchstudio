@@ -1,8 +1,10 @@
 import { test, expect, type Page } from './control-audit-test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { applyAudioImport } from './import-helpers';
+import { applyAudioImport, lookAtFiles } from './import-helpers';
 import {
+  downloadAdvanced,
+  drumAdvanced,
   chooseDrumPadFile,
   downloadDevicePreset,
   gotoWorkspace,
@@ -92,8 +94,9 @@ for (const instrument of ['drum', 'multisample'] as const) {
         .async('uint8array'),
     ).toEqual(originalAudio);
 
-    await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-    const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+    await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+    const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+    await downloadAdvanced(preflight).click();
     await preflight.getByRole('button', { name: 'Find fit plan', exact: true }).focus();
     await page.keyboard.press('Enter');
     await expect(preflight.getByRole('status', { name: 'Fit plan' })).toContainText(
@@ -110,7 +113,7 @@ for (const instrument of ['drum', 'multisample'] as const) {
     ).toHaveCount(0);
     await preflight.getByRole('button', { name: 'Close', exact: true }).click();
     if (instrument === 'drum')
-      await expect(page.locator('.drum-design')).toHaveAttribute('data-phase', 'prepare');
+      await expect(page.getByRole('region', { name: /Drum pad instrument/ })).toBeVisible();
     await openAdvanced(page, /Audio output and processing/);
     await expect(page.locator('#sample-rate')).toHaveValue('0');
   });
@@ -118,7 +121,7 @@ for (const instrument of ['drum', 'multisample'] as const) {
 
 async function downloadedAudio(page: Page, preflight: ReturnType<Page['getByRole']>) {
   const event = page.waitForEvent('download');
-  await preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+  await preflight.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
   const download = await event;
   expect(await download.failure()).toBeNull();
   const path = await download.path();
@@ -170,16 +173,21 @@ test('F2: an over-budget multisample fit matches the real downloaded audio byte 
   await page
     .getByRole('textbox', { name: 'Instrument name', exact: true })
     .fill('Measured real reduction');
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  // Over the limit it is in view, without Advanced.
+  await expect(dialog.getByText('Too large for the OP-XY.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Find fit plan', exact: true }).click();
   const status = dialog.getByRole('status', { name: 'Fit plan' });
   await expect(status).toContainText('22.05 kHz', { timeout: 60_000 });
   const measured = measuredBytes((await status.textContent())!);
-  expect(measured).toBe(4_400_112);
+  // The file brings no loop, so the WAV has no loop entry (24 bytes) either.
+  expect(measured).toBe(4_400_088);
   expect(measured).toBeLessThanOrEqual(8_388_608);
   await dialog.getByRole('button', { name: 'Apply fit plan', exact: true }).click();
   await expect(dialog.getByText(/Fit plan applied/)).toBeVisible();
+  // The result stays where it is, although the preset is small enough now.
+  await expect(dialog.getByText('Too large for the OP-XY.')).toBeHidden();
   const actual = await downloadedAudio(page, dialog);
   expect(actual.files).toBe(1);
   expect(actual.bytes).toBe(measured);
@@ -197,8 +205,9 @@ test('F2: an over-budget multisample fit matches the real downloaded audio byte 
 test('F2: a drum download with unassigned audio included matches the displayed measurement', async ({
   page,
 }) => {
+  await lookAtFiles(page);
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   const first = { ...sourceWav(), name: 'mapped.wav' },
     second = { ...sourceWav(), name: 'spare.wav' };
   await page.getByLabel('choose drum audio files').setInputFiles([first, second]);
@@ -209,9 +218,10 @@ test('F2: a drum download with unassigned audio included matches the displayed m
   await page
     .getByRole('textbox', { name: 'Instrument name', exact: true })
     .fill('Measured unassigned audio');
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-  await dialog.getByRole('checkbox', { name: /Include 1 unassigned sample/ }).check();
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await downloadAdvanced(dialog).click();
+  await dialog.getByRole('checkbox', { name: 'Include 1 sound without a pad' }).check();
   await dialog.getByRole('button', { name: 'Find fit plan', exact: true }).click();
   const status = dialog.getByRole('status', { name: 'Fit plan' });
   await expect(status).toContainText('Already fits.');

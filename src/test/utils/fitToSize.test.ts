@@ -541,7 +541,7 @@ it.each([
   {
     rootNote: 60,
     message:
-      'Root-note conflict at C3 (MIDI 60): source.wav, other.wav. Change a root, exclude a zone, or remove it before exporting.',
+      'Root-note conflict at C3 (MIDI 60): source.wav, other.wav. Change a key, leave a recording out, or remove it before the download.',
   },
   {
     rootNote: 128,
@@ -581,7 +581,8 @@ it.each([
         error: message,
       });
     });
-    expect(result.current.state.error).toBe(message);
+    // Whoever asked tells it, because another project can be open by now.
+    expect(result.current.state.error).toBeNull();
     expect(download).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalled();
   },

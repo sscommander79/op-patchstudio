@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { FEATURE_FLAGS } from '../../utils/constants';
+import type { RecordingStart } from './RecordingModal';
 
 const MultisampleTool = lazy(() =>
   import('../multisample/MultisampleTool').then((module) => ({ default: module.MultisampleTool })),
@@ -23,8 +24,7 @@ const loadingSurface = <p className="studio-workspace-loading">Loading workspace
 export type RecorderRequest = {
   id: number;
   tab: 'drum' | 'multisample';
-  guided: boolean;
-  source: 'hardware' | 'software';
+  start: RecordingStart;
 };
 
 export function MainTabs({

@@ -23,7 +23,6 @@ vi.mock('../../utils/audio', async (importOriginal) => {
   return {
     midiNoteToString,
     audioBufferToWav: vi.fn(() => new ArrayBuffer(8)),
-    getPatchSizeWarning: vi.fn(() => ({ warning: false, percentage: 0 })),
   };
 });
 vi.mock('../../hooks/useFileUpload', () => ({
@@ -55,23 +54,6 @@ vi.mock('../../components/common/RecordingModal', () => ({
 vi.mock('../../components/common/AudioProcessingSection', () => ({
   AudioProcessingSection: () => (
     <div data-testid="audio-processing-section">Audio Processing Section</div>
-  ),
-}));
-
-vi.mock('../../components/common/GeneratePresetSection', () => ({
-  GeneratePresetSection: ({
-    hasChangesFromDefaults,
-    onSaveSettingsAsDefault,
-  }: {
-    hasChangesFromDefaults: boolean;
-    onSaveSettingsAsDefault?: () => void;
-  }) => (
-    <div data-testid="generate-preset-section">
-      <span data-testid="has-changes-from-defaults">{hasChangesFromDefaults.toString()}</span>
-      {onSaveSettingsAsDefault && (
-        <button onClick={onSaveSettingsAsDefault}>save as default</button>
-      )}
-    </div>
   ),
 }));
 
@@ -213,6 +195,7 @@ describe('MultisampleTool ADSR Integration', () => {
 
   const defaultState = {
     currentTab: 'multisample',
+    notifications: [],
     multisampleFiles: [
       {
         id: '1',
@@ -307,9 +290,7 @@ describe('MultisampleTool ADSR Integration', () => {
     for (const message of messages)
       expect(alerts.filter((alert) => alert.textContent === message)).toHaveLength(1);
     expect(alerts).toHaveLength(messages.length);
-    expect(screen.getByRole('region', { name: 'Export key ranges' })).toHaveTextContent(
-      messages[0],
-    );
+    expect(screen.getByRole('region', { name: 'Key ranges' })).toHaveTextContent(messages[0]);
   });
 
   it('should render multisample tool with keyboard', () => {
@@ -323,7 +304,7 @@ describe('MultisampleTool ADSR Integration', () => {
   it('stops app playback and disables keyboard MIDI ownership while recording is open', () => {
     render(<MultisampleTool />);
     expect(screen.getByTestId('virtual-midi-keyboard')).toHaveAttribute('data-active', 'true');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Record takes' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Record' })[0]);
     expect(mockStopAllNotes).toHaveBeenCalledOnce();
     expect(screen.getByTestId('virtual-midi-keyboard')).toHaveAttribute('data-active', 'false');
   });
@@ -355,13 +336,13 @@ describe('MultisampleTool ADSR Integration', () => {
     liveState = { ...liveState, multisampleFiles: [high, low] };
     view.rerender(<MultisampleTool />);
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Selected multisample zone' })).toHaveValue('0'),
+      expect(screen.getByRole('combobox', { name: 'Selected recording' })).toHaveValue('0'),
     );
 
     liveState = { ...liveState, multisampleFiles: [low, { ...high, rootNote: 48, note: 'C3' }] };
     view.rerender(<MultisampleTool />);
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Selected multisample zone' })).toHaveValue('1'),
+      expect(screen.getByRole('combobox', { name: 'Selected recording' })).toHaveValue('1'),
     );
     expect(dispatch).toHaveBeenCalledWith({ type: 'SET_SELECTED_MULTISAMPLE', payload: 1 });
   });
@@ -394,6 +375,8 @@ describe('MultisampleTool ADSR Integration', () => {
           loopOnRelease: true,
           loopStart: 0,
           loopEnd: 2,
+          inFrame: 0,
+          outFrame: 88200,
         },
       );
     });
@@ -759,12 +742,12 @@ describe('MultisampleTool ADSR Integration', () => {
 
     render(<MultisampleTool />);
 
-    expect(screen.getByRole('region', { name: 'Focused multisample editor' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Change assignment' })).toBeVisible();
-    expect(screen.getByRole('spinbutton', { name: /Loop start/i })).toBeVisible();
-    expect(screen.getByText(/^Preset and performance settings/)).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Chosen recording' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Change key' })).toBeVisible();
     expect(screen.getByTestId('multisample-preset-settings')).not.toBeVisible();
-    fireEvent.click(screen.getByText(/^Preset and performance settings/));
+    expect(screen.getByRole('spinbutton', { name: /Loop start/i })).not.toBeVisible();
+    fireEvent.click(screen.getByText(/^Advanced/));
+    expect(screen.getByRole('spinbutton', { name: /Loop start/i })).toBeVisible();
     expect(screen.getByTestId('multisample-preset-settings')).toBeVisible();
   });
 

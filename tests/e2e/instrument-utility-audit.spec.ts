@@ -1,5 +1,12 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace, openAdvanced } from './workspace-actions';
+import {
+  drumAdvanced,
+  expectDrumLoaded,
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  openAdvanced,
+  openEditorAdvanced,
+} from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 function tone() {
   const n = 4800,
@@ -28,11 +35,12 @@ for (const workspace of ['drum', 'multisample'] as const)
   }) => {
     await gotoWorkspace(page, workspace);
     if (workspace === 'drum') {
-      await page.getByText('Advanced settings +', { exact: true }).click();
+      await drumAdvanced(page).click();
       await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     } else {
       await page.getByLabel('choose multisample audio files').setInputFiles(tone());
       await applyAudioImport(page);
+      await openEditorAdvanced(page);
     }
     const count = workspace === 'drum' ? 10 : 1,
       prefix = workspace === 'drum' ? 'Drum pad' : 'Multisample';
@@ -59,9 +67,7 @@ for (const workspace of ['drum', 'multisample'] as const)
       await expect(name).toHaveValue('Keep utility kit');
       await page.getByRole('button', { name: action, exact: true }).click();
       await page.getByRole('button', { name: 'ok', exact: true }).click();
-      await expect(
-        page.getByRole('region', { name: `${prefix} instrument, 0 of 24 loaded`, exact: true }),
-      ).toBeVisible();
+      await (workspace === 'drum' ? expectDrumLoaded : expectMultisampleLoaded)(page, 0);
       if (action === 'Reset whole instrument') await expect(name).toHaveValue('');
       else await expect(name).toHaveValue('Keep utility kit');
       await page
@@ -95,19 +101,16 @@ for (const workspace of ['drum', 'multisample'] as const)
     await defaultsContext.close();
   });
 
-test('drum organize control reveals both row drop zones and returns to playing', async ({
-  page,
-}) => {
+test('drum files for one keyboard row have their own closed line', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await gotoWorkspace(page, 'drum');
-  const organize = page.getByRole('button', { name: 'Organize', exact: true });
-  await organize.click();
-  await expect(organize).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('region', { name: /Drop zone for lower row samples/ })).toBeVisible();
-  await expect(page.getByRole('region', { name: /Drop zone for upper row samples/ })).toBeVisible();
-  await organize.click();
-  await expect(organize).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('region', { name: /Drop zone for lower row samples/ })).toHaveCount(
-    0,
-  );
+  const rows = [
+    page.getByText('Lower row', { exact: true }),
+    page.getByText('Upper row', { exact: true }),
+  ];
+  for (const row of rows) await expect(row).toBeHidden();
+  const settings = await openAdvanced(page, /Load by keyboard row/);
+  for (const row of rows) await expect(row).toBeVisible();
+  await settings.locator('summary').click();
+  for (const row of rows) await expect(row).toBeHidden();
 });

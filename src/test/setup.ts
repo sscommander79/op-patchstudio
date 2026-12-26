@@ -1,5 +1,9 @@
 import '@testing-library/jest-dom';
+import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
+
+// findBy and waitFor end as soon as they succeed, so only a failing wait takes this long.
+configure({ asyncUtilTimeout: 5_000 });
 
 // Mock AudioBuffer class
 class MockAudioBuffer {
@@ -87,6 +91,7 @@ global.AudioContext = vi.fn(function MockAudioContext() {
     createBufferSource: vi.fn(() => ({
       buffer: null,
       connect: vi.fn(() => ({ connect: vi.fn() })),
+      disconnect: vi.fn(),
       start: vi.fn(),
       stop: vi.fn(),
       playbackRate: { value: 1 },
@@ -97,10 +102,12 @@ global.AudioContext = vi.fn(function MockAudioContext() {
     createGain: vi.fn(() => ({
       gain: { value: 1 },
       connect: vi.fn(() => ({ connect: vi.fn() })),
+      disconnect: vi.fn(),
     })),
     createStereoPanner: vi.fn(() => ({
       pan: { value: 0 },
       connect: vi.fn(() => ({ connect: vi.fn() })),
+      disconnect: vi.fn(),
     })),
     destination: {},
     sampleRate: 44100,

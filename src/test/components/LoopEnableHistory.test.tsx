@@ -11,20 +11,6 @@ vi.mock('../../hooks/useAudioPlayer', () => ({
   }),
 }));
 vi.mock('../../components/common/VirtualMidiKeyboard', () => ({ VirtualMidiKeyboard: () => null }));
-vi.mock('../../components/multisample/MultisampleFocusWorkspace', () => ({
-  MultisampleFocusWorkspace: ({
-    onApplyLoopAndEnableLooping,
-  }: {
-    onApplyLoopAndEnableLooping: (
-      index: number,
-      loop: { loopStart: number; loopEnd: number },
-    ) => void;
-  }) => (
-    <button onClick={() => onApplyLoopAndEnableLooping(0, { loopStart: 0.02, loopEnd: 0.08 })}>
-      Apply suggested loop test
-    </button>
-  ),
-}));
 function Harness() {
   const { state, dispatch } = useAppContext();
   return (
@@ -32,10 +18,14 @@ function Harness() {
       <button
         onClick={() => {
           const audioBuffer = new AudioBuffer({
-            length: 4800,
-            sampleRate: 48000,
+            length: 8000,
+            sampleRate: 8000,
             numberOfChannels: 1,
           });
+          // A steady tone, so that a loop is found in it.
+          const channel = audioBuffer.getChannelData(0);
+          for (let frame = 1000; frame < 7000; frame++)
+            channel[frame] = Math.sin((2 * Math.PI * frame) / 40) * 0.5;
           dispatch({
             type: 'BATCH_EDIT',
             payload: [
@@ -48,8 +38,8 @@ function Harness() {
                   rootNoteOverride: 60,
                   metadata: {
                     format: 'wav',
-                    duration: 0.1,
-                    sampleRate: 48000,
+                    duration: 1,
+                    sampleRate: 8000,
                     bitDepth: 16,
                     channels: 1,
                     isFloat: false,
@@ -88,11 +78,12 @@ it('the real tool applies loop points and instrument looping together, and one u
     </AppContextProvider>,
   );
   fireEvent.click(screen.getByText('Seed recording'));
-  const previous = screen.getByLabelText('loop state').textContent;
-  fireEvent.click(screen.getByText('Apply suggested loop test'));
-  expect(screen.getByLabelText('loop state')).toHaveTextContent(
-    '{"enabled":true,"start":0.02,"end":0.08}',
-  );
+  const loop = () => JSON.parse(screen.getByLabelText('loop state').textContent!);
+  const previous = loop();
+  expect(previous).toEqual({ enabled: false, start: 0.2, end: 0.8 });
+  fireEvent.click(screen.getByRole('button', { name: 'Suggest start, end and loop' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply loop and turn looping on' }));
+  expect(loop()).toEqual({ enabled: true, start: 0.33, end: 0.665 });
   fireEvent.click(screen.getByText('Undo test'));
-  expect(screen.getByLabelText('loop state').textContent).toBe(previous);
+  expect(loop()).toEqual(previous);
 });

@@ -1,38 +1,30 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace } from './workspace-actions';
+import { drumAdvanced, drumSound, gotoWorkspace, chooseView } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
 
 test('focused drum controls persist modes trim and slider gestures with Undo', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Focused sample editor', exact: true });
-  const options = page.getByRole('dialog', { name: 'Sample options', exact: true });
-  const openOptions = () =>
-    editor.getByRole('button', { name: 'Sound settings →', exact: true }).click();
+  const sound = drumSound(page);
   const undo = () =>
     page
       .getByRole('region', { name: 'Instrument project controls', exact: true })
       .getByRole('button', { name: 'Undo', exact: true })
       .click();
-  await openOptions();
-  const mode = options.getByRole('combobox', { name: 'Play mode', exact: true });
+  const mode = sound.getByRole('combobox', { name: 'Play mode', exact: true });
   await expect(mode).toBeVisible();
   const originalMode = await mode.inputValue();
   for (const value of ['oneshot', 'group', 'loop', 'gate'].filter(
     (value) => value !== originalMode,
   )) {
     await mode.selectOption(value);
-    await options.getByRole('button', { name: 'Save', exact: true }).click();
-    await openOptions();
     await expect(mode).toHaveValue(value);
-    await options.getByRole('button', { name: 'Cancel', exact: true }).click();
     await undo();
-    await openOptions();
     await expect(mode).toHaveValue(originalMode);
   }
-  await options.getByRole('button', { name: 'Cancel', exact: true }).click();
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   const openZoom = () => editor.getByRole('button', { name: 'Trim', exact: true }).click();
   for (const label of ['Playback start frames', 'Playback end frames']) {
@@ -52,21 +44,15 @@ test('focused drum controls persist modes trim and slider gestures with Undo', a
     await expect(field).toHaveValue(original);
     await zoom.getByRole('button', { name: 'Cancel', exact: true }).click();
   }
-  for (const label of ['Transpose (semitones)', 'Gain (dB)', 'Pan (−100 left to 100 right)']) {
-    await openOptions();
-    const slider = options.getByRole('slider', { name: label, exact: true });
-    const original = await slider.getAttribute('aria-valuenow');
+  for (const label of ['Transpose', 'Gain', 'Pan']) {
+    const slider = sound.getByRole('slider', { name: label, exact: true });
+    const original = await slider.inputValue();
     await slider.focus();
     await slider.press('ArrowRight');
     await slider.blur();
-    await options.getByRole('button', { name: 'Save', exact: true }).click();
-    await openOptions();
-    await expect(slider).toHaveAttribute('aria-valuenow', String(Number(original) + 1));
-    await options.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(slider).toHaveValue(String(Number(original) + 1));
     await undo();
-    await openOptions();
-    await expect(slider).toHaveAttribute('aria-valuenow', original!);
-    await options.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(slider).toHaveValue(original);
   }
 });
 
@@ -74,16 +60,15 @@ test('focused drum moves a sound to an empty pad then Undo restores its position
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
   await expect(editor.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
   const original = await editor.getByRole('heading', { level: 2 }).textContent();
-  await editor.getByLabel('Move or swap with pad').selectOption('23');
-  await editor.getByRole('button', { name: 'Move or swap', exact: true }).click();
+  await drumSound(page).getByLabel('Move or swap with pad').selectOption('23');
+  await drumSound(page).getByRole('button', { name: 'Move or swap', exact: true }).click();
   await expect(editor.getByRole('heading', { level: 2 })).toHaveText(original || '');
-  await expect(editor.getByText('GUI · key 24', { exact: true })).toBeVisible();
+  await expect(editor.getByText('Pad 24, guiro', { exact: true })).toBeVisible();
   await page
     .getByRole('region', { name: 'Instrument project controls', exact: true })
     .getByRole('button', { name: 'Undo', exact: true })
@@ -92,34 +77,33 @@ test('focused drum moves a sound to an empty pad then Undo restores its position
   if (await lowerBank.isVisible()) await lowerBank.click();
   await page.locator('[data-drum-pad="0"]').click();
   await expect(editor.getByRole('heading', { level: 2 })).toHaveText(original || '');
-  await expect(editor.getByText('KD1 · key 01', { exact: true })).toBeVisible();
+  await expect(editor.getByText('Pad 1, kick', { exact: true })).toBeVisible();
 });
 
 test('focused drum clear cancellation preserves sound and confirmation is undoable', async ({
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Focused sample editor' }),
     title = editor.getByRole('heading', { level: 2 });
   await expect(editor.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
   const original = await title.textContent();
-  await editor.getByRole('button', { name: 'Remove', exact: true }).click();
+  await editor.getByRole('button', { name: 'Remove →', exact: true }).click();
   await page.getByRole('button', { name: 'cancel', exact: true }).click();
   await expect(title).toHaveText(original || '');
-  await expect(editor.getByText('KD1 · key 01', { exact: true })).toBeVisible();
-  await editor.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(editor.getByText('Pad 1, kick', { exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Remove →', exact: true }).click();
   await page.getByRole('button', { name: 'ok', exact: true }).click();
   await expect(title).toHaveText('No sound assigned');
-  await expect(editor.getByText('KD1 · key 01', { exact: true })).toBeVisible();
+  await expect(editor.getByText('Pad 1, kick', { exact: true })).toBeVisible();
   await page
     .getByRole('region', { name: 'Instrument project controls', exact: true })
     .getByRole('button', { name: 'Undo', exact: true })
     .click();
   await expect(title).toHaveText(original || '');
-  await expect(editor.getByText('KD1 · key 01', { exact: true })).toBeVisible();
+  await expect(editor.getByText('Pad 1, kick', { exact: true })).toBeVisible();
 });
 
 test('multisample focus changes keep Replace sample stationary at 390px', async ({
@@ -149,7 +133,7 @@ test('multisample focus changes keep Replace sample stationary at 390px', async 
     buffer,
   });
   await applyAudioImport(page);
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   const root = page.getByPlaceholder('C4 or 60').first();
   const original = await root.inputValue();
   for (const value of ['64', '0', 'Bb4']) {
@@ -163,7 +147,7 @@ test('multisample focus changes keep Replace sample stationary at 390px', async 
   await expect(root).toHaveValue(original);
   const focus = page.getByRole('button', { name: 'Focus', exact: true });
   await focus.click();
-  const replace = page.getByRole('button', { name: 'Replace sample', exact: true });
+  const replace = page.getByRole('button', { name: 'Replace', exact: true });
   await expect(replace).toBeVisible();
   await focus.evaluate((button) => button.focus());
   await expect(focus).toBeFocused();
@@ -200,56 +184,42 @@ test('multisample focus changes keep Replace sample stationary at 390px', async 
   expect(Math.abs(after.replace!.y - before.replace!.y)).toBeLessThanOrEqual(0.5);
 });
 
-test('drum detailed editor transfers focus and resets when selecting another pad', async ({
+test('Previous pad, Next pad and a move keep the focus and show the pad they lead to', async ({
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
-  const editor = page.getByRole('region', { name: 'Focused sample editor', exact: true });
-  await editor.getByRole('button', { name: 'Organize →', exact: true }).click();
-  const detailed = editor.getByRole('button', { name: 'Detailed sample editor', exact: true });
-  await detailed.click();
-  const back = editor.getByRole('button', { name: 'Back to compact editor', exact: true });
-  await expect(back).toBeFocused();
-  await back.click();
-  await expect(detailed).toBeFocused();
-  await detailed.click();
-  await expect(back).toBeFocused();
-  const pad2 = page
-    .getByRole('group', { name: 'Drum keyboard', exact: true })
-    .locator('[data-drum-pad="2"]');
-  await pad2.click();
-  await expect(pad2).toBeFocused();
-  await expect(back).toHaveCount(0);
-  await expect(editor.getByText('SD1 · key 03', { exact: true })).toBeVisible();
-});
-
-test('selection from the detailed drum editor restores focus to its compact entry', async ({
-  page,
-}) => {
-  await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await expect(
     page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded', exact: true }),
   ).toBeVisible();
-  await page
+  const pad = page
     .getByRole('group', { name: 'Drum keyboard', exact: true })
-    .locator('[data-drum-pad="0"]')
-    .click();
-  const editor = page.getByRole('region', { name: 'Focused sample editor', exact: true });
-  await editor.getByRole('button', { name: 'Organize →', exact: true }).click();
-  const detailed = editor.getByRole('button', { name: 'Detailed sample editor', exact: true });
-  await detailed.click();
-  await editor
+    .locator('[data-drum-pad="0"]');
+  await pad.click();
+  await expect(pad).toBeFocused();
+  const editor = page.getByRole('region', { name: 'Focused sample editor', exact: true }),
+    sound = drumSound(page);
+  await expect(editor.getByText('Pad 1, kick', { exact: true })).toBeVisible();
+  const next = sound.getByRole('button', { name: 'Next pad', exact: true }),
+    previous = sound.getByRole('button', { name: 'Previous pad', exact: true });
+  await expect(previous).toBeDisabled();
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(next).toBeFocused();
+  await expect(editor.getByText('Pad 3, snare', { exact: true })).toBeVisible();
+  await sound
     .getByRole('combobox', { name: 'Move or swap with pad', exact: true })
     .selectOption('23');
-  await editor.getByRole('button', { name: 'Move or swap', exact: true }).click();
-  await expect(detailed).toBeFocused();
-  await expect(editor.getByText('GUI · key 24', { exact: true })).toBeVisible();
-  await detailed.click();
-  await editor.getByRole('button', { name: 'Previous pad', exact: true }).click();
-  await expect(detailed).toBeFocused();
-  await expect(editor.getByText('HC · key 23', { exact: true })).toBeVisible();
+  await sound.getByRole('button', { name: 'Move or swap', exact: true }).click();
+  await expect(editor.getByText('Pad 24, guiro', { exact: true })).toBeVisible();
+  await expect(next).toBeDisabled();
+  await expect(editor.getByRole('heading', { level: 2 })).toBeFocused();
+  await previous.focus();
+  await page.keyboard.press('Enter');
+  await expect(previous).toBeFocused();
+  await expect(editor.getByText('Pad 23, hi-conga', { exact: true })).toBeVisible();
 });
 
 test('OP-XY light drum table has a visible Tab focus indicator', async ({ page, context }) => {
@@ -260,9 +230,9 @@ test('OP-XY light drum table has a visible Tab focus indicator', async ({ page, 
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   const table = page.locator('.drum-sample-table');
   // Table inputs are file choosers hidden from Tab order. Its row buttons are the keyboard targets.
   await expect(table.locator('input:not([type="file"])')).toHaveCount(0);

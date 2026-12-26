@@ -1,4 +1,5 @@
 import type { AppAction, AppState } from '../context/AppContext';
+import { selectionAfter } from './multisampleZones';
 
 export const HISTORY_ENTRY_LIMIT = 100;
 export const HISTORY_ASSET_BYTES = 128 * 1024 * 1024;
@@ -12,6 +13,28 @@ const musicalKeys = [
   'midiNoteMapping',
 ] as const;
 export type EditableProjectSnapshot = Pick<AppState, (typeof musicalKeys)[number]>;
+
+/** The very objects that make up the editable project, to recognise it later without a copy. */
+export function projectIdentity(state: EditableProjectSnapshot): EditableProjectSnapshot {
+  const { drumSettings, multisampleSettings, drumSamples, multisampleFiles } = state;
+  const { importedDrumPreset, importedMultisamplePreset, midiNoteMapping } = state;
+  return {
+    drumSettings,
+    multisampleSettings,
+    drumSamples,
+    multisampleFiles,
+    importedDrumPreset,
+    importedMultisamplePreset,
+    midiNoteMapping,
+  };
+}
+/** Whether these parts of the project are still the very ones a background job read. */
+export function matchesProject(
+  state: EditableProjectSnapshot,
+  expected: Partial<EditableProjectSnapshot>,
+): boolean {
+  return musicalKeys.every((key) => !(key in expected) || state[key] === expected[key]);
+}
 
 /** AudioBuffer and File are immutable assets. Editing audio must replace the asset;
  * the waveform peak cache also depends on this buffer-identity immutability contract. */
@@ -113,9 +136,28 @@ function applySnapshot(state: AppState, snapshot: EditableProjectSnapshot): AppS
   return {
     ...state,
     ...snapshot,
+    selectedMultisample: selectionAfter(state, snapshot),
     sessionSaveStatus: state.sessionSaveStatus === 'saved' ? 'idle' : state.sessionSaveStatus,
   };
 }
+/** What adds or removes sounds, or arrives by itself. It is one step of Undo by itself, whatever is being moved at that moment. */
+const OWN_STEPS: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
+  'COMMIT_PREPARED_IMPORTS',
+  'COMMIT_PREPARED_SLICES',
+  'COMMIT_PREPARED_RECORDINGS',
+  'IMPORT_OP1_DRUM_PRESET',
+  'COMMIT_STUDIO_SEED',
+  'COMMIT_PRESET_IMPORT',
+  'COMMIT_GUARDED_EDIT',
+  'APPLY_WITHOUT_UNDO',
+  'CLEAR_DRUM_SAMPLE',
+  'CLEAR_ALL_DRUM_SAMPLES',
+  'CLEAR_MULTISAMPLE_FILE',
+  'CLEAR_ALL_MULTISAMPLE_FILES',
+]);
+/** A reset is several actions in one, and removes sounds with one of them. */
+const isOwnStep = (action: AppAction): boolean =>
+  OWN_STEPS.has(action.type) || (action.type === 'BATCH_EDIT' && action.payload.some(isOwnStep));
 export function reduceHistory(
   h: ProjectHistory,
   action: AppAction,
@@ -168,14 +210,24 @@ export function reduceHistory(
       group: undefined,
     });
   }
-  const next =
-    action.type === 'BATCH_EDIT'
-      ? action.payload.reduce(reduce, h.present)
-      : reduce(h.present, action);
+  const next = reduce(h.present, action);
   if (action.type === 'RESTORE_SESSION') return createHistory(next);
   if (sameProject(h.present, next)) return { ...h, present: next };
+  // What a held slider moves is undone to where it was taken, so its steps need no copy.
+  if (h.group && !isOwnStep(action))
+    return boundHistory({ ...h, present: applySnapshot(next, next) });
   const before = selectEditableProject(h.present);
-  if (h.group) return boundHistory({ ...h, present: applySnapshot(next, next) });
+  if (h.group) {
+    const settled = finishGroup(h);
+    return boundHistory({
+      ...settled,
+      present: applySnapshot(next, next),
+      past: [...settled.past, before],
+      future: [],
+      // The slider may still be held. What it moves from now on is a change of its own.
+      group: { token: h.group.token, before: selectEditableProject(next) },
+    });
+  }
   return boundHistory({
     ...h,
     present: applySnapshot(next, next),

@@ -1,12 +1,22 @@
 import { MultisampleRootChoiceProvider } from '../components/multisample/MultisampleRootChoiceProvider';
+import { withFileLoops } from '../utils/fileLoops';
 import {
   assignMultisampleZone,
+  fullInstrument,
+  selectionAfter,
   validateMultisampleZones,
   zoneConflictMessages,
   type RootResolution,
 } from '../utils/multisampleZones';
 import { createContext, useContext, useReducer, useCallback, useMemo } from 'react';
-import { createHistory, reduceHistory } from '../utils/projectHistory';
+import {
+  canRetainUndoSnapshot,
+  createHistory,
+  matchesProject,
+  projectIdentity,
+  reduceHistory,
+  type EditableProjectSnapshot,
+} from '../utils/projectHistory';
 import type { ReactNode } from 'react';
 import type { AudioMetadata } from '../utils/audioFormats';
 import { midiNoteToString, parseFilename } from '../utils/audio';
@@ -15,11 +25,12 @@ import { cookieUtils, COOKIE_KEYS } from '../utils/cookies';
 import type { FilenameSeparator } from '../utils/constants';
 import {
   loadDrumDefaultSettings,
+  defaultMultisampleSettings,
   loadMultisampleDefaultSettings,
   loadDrumImportedPreset,
   loadMultisampleImportedPreset,
 } from '../utils/defaultSettings';
-import { applyZeroCrossingToMarkers } from '../utils/audio';
+import { snapMarkersToZeroCrossings } from '../utils/audio';
 import { hydrateMultisampleSettings } from '../utils/jsonImport';
 import type { ImportedPresetJson } from '../utils/jsonImport';
 import type { RestoredProject } from '../utils/projectSerialization';
@@ -28,14 +39,22 @@ import { framesToSeconds, normalizeSecondRanges } from '../utils/loopEditing';
 import { finalizeSliceApplication, type PreparedSliceApplication } from '../utils/audioSlicing';
 import {
   finalizeRecordingApplication,
+  OTHER_PROJECT_OPENED,
   type PreparedRecordingApplication,
 } from '../utils/recordingApplication';
-import { finalizeAudioImport, type PreparedAudioImport } from '../utils/audioImport';
+import {
+  drumImportText,
+  finalizeAudioImport,
+  type PreparedAudioImport,
+} from '../utils/audioImport';
 import {
   extractDrumSettings,
   importPresetFromFile,
   type ImportResult,
 } from '../utils/presetImport';
+import { leftDuringOP1Import } from '../utils/op1ImportNotice';
+import { windowClosedNotice } from '../utils/windowClosedNotice';
+import { atPlace, displacedDrumNotice, freePads, placeOf } from '../utils/drumPlaces';
 import { validateProjectArchiveMetadata } from '../utils/projectArchive';
 import { finalizeStudioSeedOperation, type PreparedStudioSeedOperation } from '../utils/studioDemo';
 
@@ -107,6 +126,8 @@ export interface MultisampleFile {
   isFloat?: boolean; // Whether sample is 32-bit float format
   /** Stable identity of the original imported source. */
   sourceIdentity?: string;
+  /** Whether its file brought a complete loop. Not said: it did not, or it was stored before that was kept. */
+  bringsLoop?: boolean;
 }
 
 export interface LoopCrossfadeProvenance {
@@ -117,6 +138,8 @@ export interface LoopCrossfadeProvenance {
   importedFramecount?: number;
   sourceIdentity?: string;
 }
+
+export type GuardedEditResult = { operationId: string; status: 'applied' | 'stale' | 'undo-loss' };
 
 export interface AppState {
   /** Increments only when the complete project is replaced. */
@@ -132,17 +155,26 @@ export interface AppState {
   };
   recordingCommitResult?: {
     operationId: string;
-    status: 'committed' | 'rejected';
+    /** `undo-loss` and `untold` mean what they mean for an import, below. */
+    status: 'committed' | 'rejected' | 'undo-loss';
     error?: string;
+    untold?: boolean;
     appliedIds?: string[];
     retainedIds?: string[];
     assignedCount?: number;
     overflowCount?: number;
   };
+  /** The answers to the last guarded edits, one for each, since several can come before anybody looks. */
+  guardedEditResults?: GuardedEditResult[];
+  /** Changes that wait for a yes, because Undo could not keep them. */
+  undoQuestions?: UndoQuestion[];
   importCommitResult?: {
     operationId: string;
-    status: 'committed' | 'rejected';
+    /** `undo-loss`: nothing was added yet. Undo could not keep it, so `undoQuestions` has it. */
+    status: 'committed' | 'rejected' | 'undo-loss';
     error?: string;
+    /** Rejected without a notification: whoever offered the import has to tell. */
+    untold?: boolean;
     appliedIds?: string[];
     retainedIds?: string[];
     assignedCount?: number;
@@ -166,7 +198,6 @@ export interface AppState {
     presetName: string;
     normalize: boolean;
     normalizeLevel: number; // -6.0 to 0.0 dB
-    autoZeroCrossing: boolean; // Enable automatic zero-crossing detection
     renameFiles: boolean; // Whether to rename files with preset name
     filenameSeparator: FilenameSeparator; // Separator for filename parts
     audioFormat: 'wav' | 'aiff'; // Audio export format
@@ -187,10 +218,14 @@ export interface AppState {
     presetName: string;
     normalize: boolean;
     normalizeLevel: number; // -6.0 to 0.0 dB
-    autoZeroCrossing: boolean; // Enable automatic zero-crossing detection
     cutAtLoopEnd: boolean;
     gain: number; // -30 to +20 dB
     loopEnabled: boolean;
+    /**
+     * Who has set `loopEnabled`. While it is the files, it is worked out after every change of them, see
+     * `withFileLoops`. Nothing at all: stored before December 2026.
+     */
+    loopSetBy?: 'files' | 'chosen';
     loopOnRelease: boolean;
     renameFiles: boolean; // Whether to rename files with preset name
     filenameSeparator: FilenameSeparator; // Separator for filename parts
@@ -255,21 +290,44 @@ export interface AppState {
   midiNoteMapping: 'C3' | 'C4';
 }
 
+/**
+ * With the project that a name was found for, the name goes only to that one, and only while it has none.
+ * Without it the user has named what is open.
+ */
+type FoundName = { projectGeneration?: number };
 // Define enhanced action types
 export type AppAction =
   | { type: 'UNDO' | 'REDO' }
   | { type: 'BUMP_PROJECT_GENERATION' }
   | { type: 'BEGIN_EDIT' | 'END_EDIT' | 'CANCEL_EDIT'; payload: string }
-  | { type: 'BATCH_EDIT'; payload: AppAction[] }
+  | {
+      type: 'BATCH_EDIT';
+      payload: AppAction[];
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
+  | {
+      type: 'COMMIT_GUARDED_EDIT';
+      payload: {
+        operationId: string;
+        /** The very parts of the project the edits were computed from; any change replaces them. */
+        expected: Partial<EditableProjectSnapshot>;
+        edits: AppAction[];
+      };
+    }
+  /** The person's yes. It only names a question; the change is the one that was asked about. */
+  | { type: 'APPLY_WITHOUT_UNDO'; payload: { operationId: string } }
+  /** Takes the question back. `notice` is given if it was still open, or its yes was refused
+   * before anyone could read that; never after success. */
+  | { type: 'WITHDRAW_UNDO_QUESTION'; payload: { operationId: string; notice?: Notification } }
   | { type: 'IMPORT_PROJECT'; payload: RestoredProject }
   | { type: 'SET_TAB'; payload: 'drum' | 'multisample' | 'feedback' | 'library' | 'donate' }
   | { type: 'SET_DRUM_SAMPLE_RATE'; payload: number }
   | { type: 'SET_DRUM_BIT_DEPTH'; payload: number }
   | { type: 'SET_DRUM_CHANNELS'; payload: number }
-  | { type: 'SET_DRUM_PRESET_NAME'; payload: string }
+  | ({ type: 'SET_DRUM_PRESET_NAME'; payload: string } & FoundName)
   | { type: 'SET_DRUM_NORMALIZE'; payload: boolean }
   | { type: 'SET_DRUM_NORMALIZE_LEVEL'; payload: number }
-  | { type: 'SET_DRUM_AUTO_ZERO_CROSSING'; payload: boolean }
   | { type: 'SET_DRUM_RENAME_FILES'; payload: boolean }
   | { type: 'SET_DRUM_FILENAME_SEPARATOR'; payload: FilenameSeparator }
   | { type: 'SET_DRUM_AUDIO_FORMAT'; payload: 'wav' | 'aiff' }
@@ -281,10 +339,9 @@ export type AppAction =
   | { type: 'SET_MULTISAMPLE_SAMPLE_RATE'; payload: number }
   | { type: 'SET_MULTISAMPLE_BIT_DEPTH'; payload: number }
   | { type: 'SET_MULTISAMPLE_CHANNELS'; payload: number }
-  | { type: 'SET_MULTISAMPLE_PRESET_NAME'; payload: string }
+  | ({ type: 'SET_MULTISAMPLE_PRESET_NAME'; payload: string } & FoundName)
   | { type: 'SET_MULTISAMPLE_NORMALIZE'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_NORMALIZE_LEVEL'; payload: number }
-  | { type: 'SET_MULTISAMPLE_AUTO_ZERO_CROSSING'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_RENAME_FILES'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_FILENAME_SEPARATOR'; payload: FilenameSeparator }
   | { type: 'SET_MULTISAMPLE_AUDIO_FORMAT'; payload: 'wav' | 'aiff' }
@@ -292,6 +349,7 @@ export type AppAction =
   | { type: 'SET_MULTISAMPLE_GAIN'; payload: number }
   | { type: 'SET_MULTISAMPLE_LOOP_ENABLED'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE'; payload: boolean }
+  | { type: 'RESET_MULTISAMPLE_LOOP' }
   | { type: 'SET_MULTISAMPLE_PLAYMODE'; payload: 'poly' | 'mono' | 'legato' }
   | { type: 'SET_MULTISAMPLE_TRANSPOSE'; payload: number }
   | { type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY'; payload: number }
@@ -309,16 +367,27 @@ export type AppAction =
       type: 'SET_MULTISAMPLE_FILTER_ENVELOPE';
       payload: { attack: number; decay: number; sustain: number; release: number };
     }
-  | { type: 'APPLY_ZERO_CROSSING_TO_DRUM_SAMPLE'; payload: number }
-  | { type: 'APPLY_ZERO_CROSSING_TO_MULTISAMPLE_FILE'; payload: number }
   | { type: 'APPLY_ZERO_CROSSING_TO_ALL_DRUM_SAMPLES' }
   | { type: 'APPLY_ZERO_CROSSING_TO_ALL_MULTISAMPLE_FILES' }
   | {
       type: 'LOAD_DRUM_SAMPLE';
       payload: { index: number; file: File; audioBuffer: AudioBuffer; metadata: AudioMetadata };
     }
-  | { type: 'CLEAR_DRUM_SAMPLE'; payload: number }
-  | { type: 'UPDATE_DRUM_SAMPLE'; payload: { index: number; updates: Partial<DrumSample> } }
+  | {
+      type: 'CLEAR_DRUM_SAMPLE';
+      payload: number;
+      /** The sound that was on this place. It is looked for, and without it nothing is removed. */
+      expected?: DrumSample;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
+  | {
+      type: 'UPDATE_DRUM_SAMPLE';
+      /** With `expected` it goes to that sound, wherever it is now, or nowhere. */
+      payload: { index: number; updates: Partial<DrumSample>; expected?: DrumSample };
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | { type: 'REORDER_DRUM_SAMPLES'; payload: { fromIndex: number; toIndex: number } }
   | { type: 'SWAP_DRUM_SAMPLES'; payload: { fromIndex: number; toIndex: number } }
   | {
@@ -335,7 +404,12 @@ export type AppAction =
     }
   | {
       type: 'COMMIT_PREPARED_RECORDINGS';
-      payload: { operationId: string; prepared: PreparedRecordingApplication };
+      payload: {
+        operationId: string;
+        prepared: PreparedRecordingApplication;
+        /** Something else that is worth telling once they are added. */
+        remark?: string;
+      };
     }
   | {
       type: 'COMMIT_PREPARED_IMPORTS';
@@ -347,6 +421,10 @@ export type AppAction =
   | {
       type: 'IMPORT_OP1_DRUM_PRESET';
       payload: {
+        operationId: string;
+        filename: string;
+        /** The drum kit that the import was started for; any other kit is left alone. */
+        expected: Pick<AppState, 'drumSamples' | 'drumSettings' | 'importedDrumPreset'>;
         samples: Array<{
           keyIndex: number;
           file: File;
@@ -365,12 +443,38 @@ export type AppAction =
         metadata: AudioMetadata;
         rootNoteOverride?: number;
         resolution?: RootResolution;
+        /** The recordings that Replace takes away. Without them it is all that have the key. */
+        replaces?: MultisampleFile[];
       };
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
     }
-  | { type: 'CLEAR_MULTISAMPLE_FILE'; payload: number }
+  | {
+      type: 'CLEAR_MULTISAMPLE_FILE';
+      payload: number;
+      /** The recording that was on this place. It is looked for, and without it nothing is removed. */
+      expected?: MultisampleFile;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
+  | {
+      type: 'CLEAR_ALL_MULTISAMPLE_FILES';
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | {
       type: 'UPDATE_MULTISAMPLE_FILE';
-      payload: { index: number; updates: Partial<MultisampleFile>; resolution?: RootResolution };
+      payload: {
+        index: number;
+        updates: Partial<MultisampleFile>;
+        resolution?: RootResolution;
+        /** As for LOAD_MULTISAMPLE_FILE. */
+        replaces?: MultisampleFile[];
+        /** The recording it is meant for. It can have another place by now, or be gone. */
+        expected?: MultisampleFile;
+      };
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
     }
   | { type: 'REORDER_MULTISAMPLE_FILES'; payload: { fromIndex: number; toIndex: number } }
   | { type: 'SET_SELECTED_MULTISAMPLE'; payload: number | null }
@@ -380,7 +484,6 @@ export type AppAction =
   | { type: 'REMOVE_NOTIFICATION'; payload: string }
   | { type: 'SET_IMPORTED_DRUM_PRESET'; payload: ImportedPresetJson | null }
   | { type: 'SET_IMPORTED_MULTISAMPLE_PRESET'; payload: ImportedPresetJson | null }
-  | { type: 'IMPORT_MULTISAMPLE_PRESET'; payload: ImportedPresetJson }
   | { type: 'BEGIN_PRESET_IMPORT'; payload: { operationId: string } }
   | {
       type: 'COMMIT_PRESET_IMPORT';
@@ -421,9 +524,23 @@ export type AppAction =
     }
   | { type: 'SET_SESSION_RECOVERY_RESOLVED'; payload: boolean }
   | { type: 'SET_MIDI_NOTE_MAPPING'; payload: 'C3' | 'C4' }
-  | { type: 'UPDATE_ALL_MULTI_SAMPLES'; payload: Partial<MultisampleFile> }
-  | { type: 'UPDATE_ALL_DRUM_SAMPLES'; payload: Partial<DrumSample> }
-  | { type: 'CLEAR_ALL_DRUM_SAMPLES' };
+  | {
+      type: 'UPDATE_ALL_MULTI_SAMPLES';
+      payload: Partial<MultisampleFile>;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
+  | {
+      type: 'UPDATE_ALL_DRUM_SAMPLES';
+      payload: Partial<DrumSample>;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
+  | {
+      type: 'CLEAR_ALL_DRUM_SAMPLES';
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    };
 
 // Initial state for drum samples
 const initialDrumSample: DrumSample = {
@@ -530,12 +647,48 @@ const initialState: AppState = {
   midiNoteMapping: getInitialMidiMapping(),
 };
 
+/** Something can be saved in the moment in which another project is opened, and is reduced after it. */
+const isForOtherProject = (state: AppState, action: { projectGeneration?: number }) =>
+  action.projectGeneration !== undefined &&
+  action.projectGeneration !== (state.projectGeneration ?? 0);
+/** Whether a name that was found for a project without one is for another project, or not needed. */
+const comesTooLate = (state: AppState, settings: { presetName: string }, action: FoundName) =>
+  action.projectGeneration !== undefined &&
+  (isForOtherProject(state, action) || !!settings.presetName.trim());
+const tellOtherProject = (state: AppState): AppState => {
+  const notice = windowClosedNotice(state.projectGeneration);
+  return state.notifications.some(({ id }) => id === notice.id)
+    ? state
+    : { ...state, notifications: [...state.notifications, notice] };
+};
+
+const tellGone = (
+  state: AppState,
+  sound: { name: string } | undefined,
+  where: string,
+): AppState => ({
+  ...state,
+  notifications: [
+    ...state.notifications,
+    {
+      id: crypto.randomUUID(),
+      type: 'error',
+      title: 'changes not saved',
+      message: `“${sound?.name}” is no longer in the ${where}. Nothing was changed.`,
+    },
+  ],
+});
+
 // Enhanced reducer function
 function appReducer(state: AppState, action: AppAction): AppState {
-  return reduceAppState(state, action);
+  // Whatever has changed the recordings, the loop switch follows them here, and nowhere else.
+  return withFileLoops(reduceAppState(state, action));
 }
 function reduceAppState(state: AppState, action: AppAction): AppState {
   switch (action.type) {
+    case 'BATCH_EDIT':
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      return action.payload.reduce(appReducer, state);
     case 'BUMP_PROJECT_GENERATION':
       return {
         ...state,
@@ -570,6 +723,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       };
 
     case 'SET_DRUM_PRESET_NAME':
+      if (comesTooLate(state, state.drumSettings, action)) return state;
       return {
         ...state,
         drumSettings: { ...state.drumSettings, presetName: action.payload },
@@ -585,12 +739,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         drumSettings: { ...state.drumSettings, normalizeLevel: action.payload },
-      };
-
-    case 'SET_DRUM_AUTO_ZERO_CROSSING':
-      return {
-        ...state,
-        drumSettings: { ...state.drumSettings, autoZeroCrossing: action.payload },
       };
 
     case 'SET_DRUM_RENAME_FILES':
@@ -675,6 +823,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       };
 
     case 'SET_MULTISAMPLE_PRESET_NAME':
+      if (comesTooLate(state, state.multisampleSettings, action)) return state;
       return {
         ...state,
         multisampleSettings: { ...state.multisampleSettings, presetName: action.payload },
@@ -690,12 +839,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         multisampleSettings: { ...state.multisampleSettings, normalizeLevel: action.payload },
-      };
-
-    case 'SET_MULTISAMPLE_AUTO_ZERO_CROSSING':
-      return {
-        ...state,
-        multisampleSettings: { ...state.multisampleSettings, autoZeroCrossing: action.payload },
       };
 
     case 'SET_MULTISAMPLE_RENAME_FILES':
@@ -731,8 +874,20 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'SET_MULTISAMPLE_LOOP_ENABLED':
       return {
         ...state,
-        multisampleSettings: { ...state.multisampleSettings, loopEnabled: action.payload },
+        multisampleSettings: {
+          ...state.multisampleSettings,
+          loopEnabled: action.payload,
+          loopSetBy: 'chosen',
+        },
       };
+
+    case 'RESET_MULTISAMPLE_LOOP': {
+      const { loopSetBy, loopOnRelease } = defaultMultisampleSettings;
+      return {
+        ...state,
+        multisampleSettings: { ...state.multisampleSettings, loopOnRelease, loopSetBy },
+      };
+    }
 
     case 'SET_MULTISAMPLE_LOOP_ON_RELEASE':
       return {
@@ -839,105 +994,18 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         },
       };
 
-    case 'APPLY_ZERO_CROSSING_TO_DRUM_SAMPLE': {
-      const sampleIndex = action.payload;
-      const updatedDrumSamples = [...state.drumSamples];
-      const sampleToApply = updatedDrumSamples[sampleIndex];
-
-      if (!sampleToApply?.isLoaded) {
-        console.error('Cannot apply zero-crossing to unloaded sample');
-        return state;
-      }
-
-      // Calculate initial marker positions
-      const initialInPoint = 0;
-      const initialOutPoint = sampleToApply.audioBuffer!.duration;
-
-      // Apply zero-crossing detection if enabled
-      let finalInPoint = initialInPoint;
-      let finalOutPoint = initialOutPoint;
-
-      if (state.drumSettings.autoZeroCrossing) {
-        const result = applyZeroCrossingToMarkers(
-          sampleToApply.audioBuffer!,
-          initialInPoint,
-          initialOutPoint,
-        );
-        finalInPoint = result.inPoint;
-        finalOutPoint = result.outPoint;
-      }
-
-      updatedDrumSamples[sampleIndex] = {
-        ...sampleToApply,
-        inPoint: finalInPoint,
-        outPoint: finalOutPoint,
-        hasBeenEdited: true,
-      };
-
-      return { ...state, drumSamples: updatedDrumSamples };
-    }
-
-    case 'APPLY_ZERO_CROSSING_TO_MULTISAMPLE_FILE': {
-      const fileIndex = action.payload;
-      const updatedMultisampleFiles = [...state.multisampleFiles];
-      const fileToApply = updatedMultisampleFiles[fileIndex];
-
-      if (!fileToApply?.isLoaded) {
-        console.error('Cannot apply zero-crossing to unloaded multisample file');
-        return state;
-      }
-
-      // Calculate initial marker positions
-      const initialInPoint = 0;
-      const initialOutPoint = fileToApply.audioBuffer!.duration;
-      const initialLoopStart = fileToApply.loopStart;
-      const initialLoopEnd = fileToApply.loopEnd;
-
-      // Apply zero-crossing detection if enabled
-      let finalInPoint = initialInPoint;
-      let finalOutPoint = initialOutPoint;
-      let finalLoopStart = initialLoopStart;
-      let finalLoopEnd = initialLoopEnd;
-
-      if (state.multisampleSettings.autoZeroCrossing && fileToApply.audioBuffer) {
-        const result = applyZeroCrossingToMarkers(
-          fileToApply.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-          initialLoopStart,
-          initialLoopEnd,
-        );
-        finalInPoint = result.inPoint;
-        finalOutPoint = result.outPoint;
-        finalLoopStart = result.loopStart ?? initialLoopStart;
-        finalLoopEnd = result.loopEnd ?? initialLoopEnd;
-      }
-
-      updatedMultisampleFiles[fileIndex] = {
-        ...fileToApply,
-        inPoint: finalInPoint,
-        outPoint: finalOutPoint,
-        loopStart: finalLoopStart,
-        loopEnd: finalLoopEnd,
-      };
-
-      return { ...state, multisampleFiles: updatedMultisampleFiles };
-    }
-
     case 'APPLY_ZERO_CROSSING_TO_ALL_DRUM_SAMPLES': {
       const updatedDrumSamples = state.drumSamples.map((sample) => {
         if (!sample.isLoaded || !sample.audioBuffer) return sample;
-        const initialInPoint = 0;
-        const initialOutPoint = sample.audioBuffer.duration;
-        const result = applyZeroCrossingToMarkers(
-          sample.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-        );
+        const { sampleRate } = sample.audioBuffer;
+        const snapped = snapMarkersToZeroCrossings(sample.audioBuffer, {
+          inPoint: sample.inPoint,
+          outPoint: sample.outPoint,
+        });
         return {
           ...sample,
-          inPoint: result.inPoint,
-          outPoint: result.outPoint,
+          inPoint: framesToSeconds(snapped.sample.start, sampleRate),
+          outPoint: framesToSeconds(snapped.sample.end, sampleRate),
           hasBeenEdited: true,
         };
       });
@@ -946,23 +1014,14 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'APPLY_ZERO_CROSSING_TO_ALL_MULTISAMPLE_FILES': {
       const updatedMultisampleFiles = state.multisampleFiles.map((file) => {
         if (!file.isLoaded || !file.audioBuffer) return file;
-        const initialInPoint = 0;
-        const initialOutPoint = file.audioBuffer.duration;
-        const initialLoopStart = file.loopStart;
-        const initialLoopEnd = file.loopEnd;
-        const result = applyZeroCrossingToMarkers(
-          file.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-          initialLoopStart,
-          initialLoopEnd,
-        );
+        const { sampleRate } = file.audioBuffer;
+        const snapped = snapMarkersToZeroCrossings(file.audioBuffer, file);
         return {
           ...file,
-          inPoint: result.inPoint,
-          outPoint: result.outPoint,
-          loopStart: result.loopStart ?? initialLoopStart,
-          loopEnd: result.loopEnd ?? initialLoopEnd,
+          inPoint: framesToSeconds(snapped.sample.start, sampleRate),
+          outPoint: framesToSeconds(snapped.sample.end, sampleRate),
+          loopStart: framesToSeconds(snapped.loop.start, sampleRate),
+          loopEnd: framesToSeconds(snapped.loop.end, sampleRate),
         };
       });
       return { ...state, multisampleFiles: updatedMultisampleFiles };
@@ -1026,54 +1085,57 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'CLEAR_DRUM_SAMPLE': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { payload: was, expected } = action,
+        place = expected ? placeOf(state.drumSamples, expected, was) : was;
+      if (place < 0 && expected) return tellGone(state, expected, 'kit');
       const clearedDrumSamples = [...state.drumSamples];
       // Reset to initial state but maintain proper assignment for the first 24 slots
-      const isInFirst24Slots = action.payload < 24;
-      clearedDrumSamples[action.payload] = createDrumSample(action.payload, isInFirst24Slots);
+      const isInFirst24Slots = place < 24;
+      clearedDrumSamples[place] = createDrumSample(place, isInFirst24Slots);
       return { ...state, drumSamples: clearedDrumSamples };
     }
 
     case 'UPDATE_DRUM_SAMPLE': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { index: was, updates, expected } = action.payload,
+        index = expected ? placeOf(state.drumSamples, expected, was) : was;
+      if (index < 0) return tellGone(state, expected, 'kit');
       const updatedDrumSamples = [...state.drumSamples];
-      updatedDrumSamples[action.payload.index] = {
-        ...updatedDrumSamples[action.payload.index],
-        ...action.payload.updates,
-      };
+      updatedDrumSamples[index] = { ...updatedDrumSamples[index], ...updates };
       return { ...state, drumSamples: updatedDrumSamples };
     }
 
     case 'REORDER_DRUM_SAMPLES': {
-      const reorderedSamples = [...state.drumSamples];
-      const [movedSample] = reorderedSamples.splice(action.payload.fromIndex, 1);
-      reorderedSamples.splice(action.payload.toIndex, 0, movedSample);
-      return { ...state, drumSamples: reorderedSamples };
+      const { fromIndex, toIndex } = action.payload,
+        moved = state.drumSamples[fromIndex];
+      if (fromIndex === toIndex || !moved?.isLoaded || !state.drumSamples[toIndex]) return state;
+      // Only the sounds that wait without a pad are a list. A pad stays where it is.
+      if (toIndex < 24)
+        return appReducer(
+          state,
+          fromIndex < 24
+            ? { type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex, toIndex } }
+            : {
+                type: 'ASSIGN_DRUM_SAMPLE',
+                payload: { sampleIndex: fromIndex, targetKeyIndex: toIndex },
+              },
+        );
+      const drumSamples = [...state.drumSamples];
+      if (fromIndex < 24) drumSamples[fromIndex] = createDrumSample(fromIndex, true);
+      else drumSamples.splice(fromIndex, 1);
+      drumSamples.splice(toIndex, 0, atPlace(moved, toIndex));
+      return { ...state, drumSamples };
     }
 
     case 'SWAP_DRUM_SAMPLES': {
-      const { fromIndex, toIndex } = action.payload;
-      const swappedSamples = [...state.drumSamples];
-
-      // Swap the samples
-      [swappedSamples[fromIndex], swappedSamples[toIndex]] = [
-        swappedSamples[toIndex],
-        swappedSamples[fromIndex],
-      ];
-
-      // Update the assignedKey properties to reflect the new positions
-      if (swappedSamples[fromIndex]?.isAssigned) {
-        swappedSamples[fromIndex] = {
-          ...swappedSamples[fromIndex],
-          assignedKey: fromIndex,
-        };
-      }
-      if (swappedSamples[toIndex]?.isAssigned) {
-        swappedSamples[toIndex] = {
-          ...swappedSamples[toIndex],
-          assignedKey: toIndex,
-        };
-      }
-
-      return { ...state, drumSamples: swappedSamples };
+      const { fromIndex, toIndex } = action.payload,
+        drumSamples = [...state.drumSamples],
+        [from, to] = [drumSamples[fromIndex], drumSamples[toIndex]];
+      if (!from || !to) return state;
+      drumSamples[fromIndex] = atPlace(to, fromIndex);
+      drumSamples[toIndex] = atPlace(from, toIndex);
+      return { ...state, drumSamples };
     }
 
     case 'ADD_UNASSIGNED_DRUM_SAMPLE': {
@@ -1153,6 +1215,10 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'COMMIT_PREPARED_SLICES': {
       try {
+        if (isForOtherProject(state, action.payload.prepared))
+          throw new Error(
+            'Another project was opened. These sounds were cut for the one before, so nothing was added. Close this window and slice the recording again.',
+          );
         const committed = finalizeSliceApplication(action.payload.prepared, state.drumSamples, [
           ...state.drumSamples,
           ...state.multisampleFiles,
@@ -1252,7 +1318,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
               id: crypto.randomUUID(),
               type: 'success',
               title: 'slices applied',
-              message: `${committed.assignedCount} assigned to keys${committed.overflowCount ? `; ${committed.overflowCount} kept unassigned` : ''}`,
+              message: `${committed.assignedCount} assigned to pads${committed.overflowCount ? `; ${committed.overflowCount} kept without a pad` : ''}`,
             },
           ],
         };
@@ -1263,116 +1329,21 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             : 'The project changed while slicing. No slices were added; retry.';
         return {
           ...state,
+          // The slicer is still open and says it.
           sliceCommitResult: {
             operationId: action.payload.operationId,
             status: 'rejected',
             error: message,
           },
-          notifications: [
-            ...state.notifications,
-            { id: crypto.randomUUID(), type: 'error', title: 'slices not applied', message },
-          ],
         };
       }
     }
 
-    case 'COMMIT_PREPARED_RECORDINGS': {
-      try {
-        const committed = finalizeRecordingApplication(action.payload.prepared, state);
-        if (!committed.appliedIds.length)
-          throw new Error('No recording takes could be added; the review tray is unchanged.');
-        const candidate = {
-          ...state,
-          drumSamples: committed.drumSamples,
-          multisampleFiles: committed.multisampleFiles,
-        };
-        validateProjectArchiveMetadata(candidate);
-        return {
-          ...candidate,
-          recordingCommitResult: {
-            operationId: action.payload.operationId,
-            status: 'committed',
-            appliedIds: committed.appliedIds,
-            retainedIds: committed.retainedIds,
-            assignedCount: committed.assignedCount,
-            overflowCount: committed.overflowCount,
-          },
-          notifications: [
-            ...state.notifications,
-            {
-              id: crypto.randomUUID(),
-              type: 'success',
-              title: 'recorded takes added',
-              message: `${committed.appliedIds.length} take${committed.appliedIds.length === 1 ? '' : 's'} added${action.payload.prepared.instrument === 'drum' && committed.overflowCount ? `; ${committed.overflowCount} kept unassigned` : ''}${committed.retainedIds.length ? `; ${committed.retainedIds.length} retained in review` : ''}`,
-            },
-          ],
-        };
-      } catch (reason) {
-        const message =
-          reason instanceof Error
-            ? reason.message
-            : 'The project changed while recordings were preparing. No takes were added.';
-        return {
-          ...state,
-          recordingCommitResult: {
-            operationId: action.payload.operationId,
-            status: 'rejected',
-            error: message,
-          },
-          notifications: [
-            ...state.notifications,
-            { id: crypto.randomUUID(), type: 'error', title: 'recorded takes not added', message },
-          ],
-        };
-      }
-    }
+    case 'COMMIT_PREPARED_RECORDINGS':
+      return commitRecordings(state, action);
 
-    case 'COMMIT_PREPARED_IMPORTS': {
-      try {
-        const committed = finalizeAudioImport(action.payload.prepared, state);
-        if (!committed.appliedIds.length)
-          throw new Error('No reviewed files could be added; the import review is unchanged.');
-        return {
-          ...state,
-          drumSamples: committed.drumSamples,
-          multisampleFiles: committed.multisampleFiles,
-          importCommitResult: {
-            operationId: action.payload.operationId,
-            status: 'committed',
-            appliedIds: committed.appliedIds,
-            retainedIds: committed.retainedIds,
-            assignedCount: committed.assignedCount,
-            overflowCount: committed.overflowCount,
-          },
-          notifications: [
-            ...state.notifications,
-            {
-              id: crypto.randomUUID(),
-              type: 'success',
-              title: 'audio imported',
-              message: `${committed.appliedIds.length} file${committed.appliedIds.length === 1 ? '' : 's'} added${committed.retainedIds.length ? `; ${committed.retainedIds.length} retained in review` : ''}`,
-            },
-          ],
-        };
-      } catch (reason) {
-        const message =
-          reason instanceof Error
-            ? reason.message
-            : 'The project changed while importing. No files were added.';
-        return {
-          ...state,
-          importCommitResult: {
-            operationId: action.payload.operationId,
-            status: 'rejected',
-            error: message,
-          },
-          notifications: [
-            ...state.notifications,
-            { id: crypto.randomUUID(), type: 'error', title: 'audio not imported', message },
-          ],
-        };
-      }
-    }
+    case 'COMMIT_PREPARED_IMPORTS':
+      return commitImports(state, action);
 
     case 'COMMIT_STUDIO_SEED': {
       try {
@@ -1396,7 +1367,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
               id: crypto.randomUUID(),
               type: 'success',
               title: 'Studio Seed loaded',
-              message: `${committed.assignedCount} sounds assigned${committed.unassignedCount ? `; ${committed.unassignedCount} kept unassigned` : ''}`,
+              message: `${committed.assignedCount} sound${committed.assignedCount === 1 ? '' : 's'} assigned${committed.unassignedCount ? `; ${committed.unassignedCount} kept without a pad` : ''}`,
             },
           ],
         };
@@ -1479,6 +1450,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'CLEAR_ALL_DRUM_SAMPLES': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       // Reset drum samples array to just the first 24 slots with proper assignment
       const resetDrumSamples = Array.from({ length: 24 }, (_, index) =>
         createDrumSample(index, true),
@@ -1487,21 +1459,32 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'IMPORT_OP1_DRUM_PRESET': {
+      const { operationId, filename, expected } = action.payload;
+      // The tool can be left just before this, with its clean-up still to come.
+      if (state.currentTab !== 'drum')
+        return {
+          ...state,
+          notifications: [
+            ...state.notifications,
+            { id: `op1-import-${operationId}`, ...leftDuringOP1Import(filename) },
+          ],
+        };
+      if (!matchesProject(state, expected))
+        return {
+          ...state,
+          notifications: [
+            ...state.notifications,
+            {
+              id: `op1-import-${operationId}`,
+              type: 'error',
+              title: 'OP-1 preset not imported',
+              message: `The drum kit changed while “${filename}” was being read. Nothing was added. Import the file again to add it to this kit.`,
+            },
+          ],
+        };
+
       // Start with existing drum samples
       const newDrumSamples = [...state.drumSamples];
-
-      // Find the first available empty slot in the 0-23 range
-      const findFirstEmptySlot = (samples: DrumSample[]): number | null => {
-        for (let i = 0; i < 24; i++) {
-          const sample = samples[i];
-          // Only consider slot empty if no sample exists or sample is not loaded
-          // Preserve unassigned samples (they should not be overwritten)
-          if (!sample || !sample.isLoaded) {
-            return i;
-          }
-        }
-        return null; // No empty slots found
-      };
 
       // Load samples from OP-1 preset
       for (const sample of action.payload.samples) {
@@ -1513,10 +1496,10 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         const finalInPoint = initialInPoint;
         const finalOutPoint = initialOutPoint;
 
-        // Try to find an empty slot in the 0-23 range
-        const emptySlotIndex = findFirstEmptySlot(newDrumSamples);
+        // The first pad that no sound has, be it shown there or only exported to it
+        const [emptySlotIndex] = freePads(newDrumSamples);
 
-        if (emptySlotIndex !== null) {
+        if (emptySlotIndex !== undefined) {
           // Found an empty slot, assign the sample there
           newDrumSamples[emptySlotIndex] = {
             ...createDrumSample(emptySlotIndex, true),
@@ -1559,6 +1542,8 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         }
       }
 
+      const waiting = newDrumSamples.length - state.drumSamples.length;
+
       // Update preset name
       const updatedDrumSettings = {
         ...state.drumSettings,
@@ -1569,11 +1554,22 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         ...state,
         drumSamples: newDrumSamples,
         drumSettings: updatedDrumSettings,
+        importCommitResult: { operationId, status: 'committed', overflowCount: waiting },
+        notifications: [
+          ...state.notifications,
+          {
+            id: `op1-import-${operationId}`,
+            type: 'success',
+            title: 'OP-1 preset imported',
+            message: `"${action.payload.presetName}" loaded with ${action.payload.samples.length} samples${waiting ? `; ${waiting} kept without a pad` : ''}`,
+          },
+        ],
       };
     }
 
     case 'LOAD_MULTISAMPLE_FILE': {
       if (action.payload.resolution === 'cancel') return state;
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       // Validate that metadata exists and has required properties
       if (!action.payload.metadata || typeof action.payload.metadata.duration !== 'number') {
         console.error(
@@ -1609,36 +1605,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         }
       }
 
-      // Calculate initial marker positions
-      const initialInPoint = 0;
-      const initialOutPoint = action.payload.metadata.duration;
-      const initialLoopStart = action.payload.metadata.hasLoopData
-        ? action.payload.metadata.loopStart
-        : action.payload.metadata.duration * 0.2;
-      const initialLoopEnd = action.payload.metadata.hasLoopData
-        ? action.payload.metadata.loopEnd
-        : action.payload.metadata.duration * 0.8;
-
-      // Apply zero-crossing detection if enabled and audioBuffer is available
-      let finalInPoint = initialInPoint;
-      let finalOutPoint = initialOutPoint;
-      let finalLoopStart = initialLoopStart;
-      let finalLoopEnd = initialLoopEnd;
-
-      if (state.multisampleSettings.autoZeroCrossing && action.payload.audioBuffer) {
-        const result = applyZeroCrossingToMarkers(
-          action.payload.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-          initialLoopStart,
-          initialLoopEnd,
-        );
-        finalInPoint = result.inPoint;
-        finalOutPoint = result.outPoint;
-        finalLoopStart = result.loopStart ?? initialLoopStart;
-        finalLoopEnd = result.loopEnd ?? initialLoopEnd;
-      }
-
       const newMultisampleFile: MultisampleFile = {
         ...initialMultisampleFile,
         file: action.payload.file,
@@ -1647,11 +1613,14 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         isLoaded: action.payload.audioBuffer !== null, // Only mark as loaded if we have an audioBuffer
         rootNote: detectedMidiNote, // Set the actual MIDI note number
         note: detectedNote,
-        inPoint: finalInPoint,
-        outPoint: finalOutPoint,
-        // Use adjusted loop points
-        loopStart: finalLoopStart,
-        loopEnd: finalLoopEnd,
+        inPoint: 0,
+        outPoint: action.payload.metadata.duration,
+        loopStart: action.payload.metadata.hasLoopData
+          ? action.payload.metadata.loopStart
+          : action.payload.metadata.duration * 0.2,
+        loopEnd: action.payload.metadata.hasLoopData
+          ? action.payload.metadata.loopEnd
+          : action.payload.metadata.duration * 0.8,
         // Store metadata
         originalBitDepth: action.payload.metadata.bitDepth,
         originalSampleRate:
@@ -1662,14 +1631,15 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         fileSize: action.payload.metadata.fileSize,
         duration: action.payload.metadata.duration, // Use calculated duration from metadata
         isFloat: action.payload.metadata.isFloat,
+        bringsLoop: action.payload.metadata.bringsLoop,
       };
 
       if (action.payload.audioBuffer) {
         const normalized = normalizeSecondRanges(
           action.payload.audioBuffer.length,
           action.payload.audioBuffer.sampleRate,
-          { start: finalInPoint, end: finalOutPoint },
-          { start: finalLoopStart, end: finalLoopEnd },
+          { start: newMultisampleFile.inPoint, end: newMultisampleFile.outPoint },
+          { start: newMultisampleFile.loopStart, end: newMultisampleFile.loopEnd },
         );
         newMultisampleFile.inPoint = framesToSeconds(
           normalized.sample.start,
@@ -1694,12 +1664,13 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         newMultisampleFile,
         undefined,
         action.payload.resolution,
+        action.payload.replaces,
       );
       if (assigned === state.multisampleFiles)
         return {
           ...state,
           error: validateMultisampleZones([newMultisampleFile]).valid
-            ? 'No free MIDI key is available. Replace a zone or cancel.'
+            ? 'No free MIDI key is available. Replace a recording or cancel.'
             : 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.',
         };
       if (
@@ -1710,8 +1681,8 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
           ...state,
           error:
             action.payload.rootNoteOverride === undefined
-              ? 'The 24-zone limit is reached. Remove a zone before adding this file.'
-              : 'The 24-zone limit is reached. Choose replace at an occupied key or cancel; this file was not added.',
+              ? 'There are 24 recordings already, and no more fit. Remove one before adding this file.'
+              : 'There are 24 recordings already, and no more fit. Choose replace at an occupied key or cancel; this file was not added.',
         };
       const last = assigned.length - 1;
       assigned[last] = {
@@ -1737,10 +1708,16 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       };
     }
 
+    case 'CLEAR_ALL_MULTISAMPLE_FILES':
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      return { ...state, multisampleFiles: [], selectedMultisample: null };
+
     case 'CLEAR_MULTISAMPLE_FILE': {
-      const filteredMultisampleFiles = state.multisampleFiles.filter(
-        (_, index) => index !== action.payload,
-      );
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { payload: was, expected } = action,
+        place = expected ? placeOf(state.multisampleFiles, expected, was) : was;
+      if (place < 0 && expected) return tellGone(state, expected, 'instrument');
+      const filteredMultisampleFiles = state.multisampleFiles.filter((_, index) => index !== place);
       const selected = state.selectedMultisample;
       return {
         ...state,
@@ -1750,7 +1727,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
           : selected == null
             ? null
             : Math.min(
-                Math.max(0, selected - (action.payload < selected ? 1 : 0)),
+                Math.max(0, selected - (place < selected ? 1 : 0)),
                 filteredMultisampleFiles.length - 1,
               ),
       };
@@ -1758,25 +1735,23 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'UPDATE_MULTISAMPLE_FILE': {
       if (action.payload.resolution === 'cancel') return state;
-      const current = state.multisampleFiles[action.payload.index];
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { index: was, expected } = action.payload,
+        place = expected ? placeOf(state.multisampleFiles, expected, was) : was;
+      if (place < 0) return tellGone(state, expected, 'instrument');
+      const current = state.multisampleFiles[place];
       if (!current) return state;
-      const updated = { ...current, ...action.payload.updates };
+      const updated = { ...current, ...action.payload.updates },
+        { resolution, replaces } = action.payload;
       const updatedMultisampleFiles =
         'rootNote' in action.payload.updates || action.payload.updates.included === true
-          ? assignMultisampleZone(
-              state.multisampleFiles,
-              updated,
-              action.payload.index,
-              action.payload.resolution,
-            )
-          : state.multisampleFiles.map((zone, index) =>
-              index === action.payload.index ? updated : zone,
-            );
+          ? assignMultisampleZone(state.multisampleFiles, updated, place, resolution, replaces)
+          : state.multisampleFiles.map((zone, index) => (index === place ? updated : zone));
       if (updatedMultisampleFiles === state.multisampleFiles)
         return {
           ...state,
           error: validateMultisampleZones([updated]).valid
-            ? 'No free MIDI key is available. Replace a zone or cancel.'
+            ? 'No free MIDI key is available. Replace a recording or cancel.'
             : 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.',
         };
       let selectedMultisample = state.selectedMultisample;
@@ -1829,16 +1804,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         ...state,
         importedMultisamplePreset: action.payload,
         multisampleFiles: associateImportedCrossfades(state.multisampleFiles, action.payload).files,
-      };
-
-    case 'IMPORT_MULTISAMPLE_PRESET':
-      return {
-        ...state,
-        importedMultisamplePreset: action.payload,
-        multisampleSettings: hydrateMultisampleSettings(state.multisampleSettings, action.payload),
-        multisampleFiles: associateImportedCrossfades(state.multisampleFiles, action.payload, {
-          replaceMatched: true,
-        }).files,
       };
 
     case 'BEGIN_PRESET_IMPORT':
@@ -1923,6 +1888,31 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'TOGGLE_MULTISAMPLE_KEYBOARD_PIN':
       return { ...state, isMultisampleKeyboardPinned: !state.isMultisampleKeyboardPinned };
 
+    case 'COMMIT_GUARDED_EDIT':
+      return commitGuardedEdit(state, action);
+
+    case 'APPLY_WITHOUT_UNDO':
+      return applyWithoutUndo(state, action.payload.operationId);
+
+    case 'WITHDRAW_UNDO_QUESTION': {
+      const { operationId, notice } = action.payload;
+      const { importCommitResult: added, guardedEditResults: edited } = state;
+      const importRefused = added?.operationId === operationId && added.untold;
+      const editRefused = edited?.some(
+        (answer) => answer.operationId === operationId && answer.status === 'stale',
+      );
+      if (!openQuestion(state, operationId) && !importRefused && !editRefused) return state;
+      const withdrawn = closeQuestion(state, operationId);
+      if (!notice) return withdrawn;
+      return {
+        ...withdrawn,
+        // Told now, so the refusal is used up as well.
+        importCommitResult: importRefused ? undefined : added,
+        guardedEditResults: edited?.filter((answer) => answer.operationId !== operationId),
+        notifications: [...withdrawn.notifications, notice],
+      };
+    }
+
     case 'SET_SESSION_SAVE_STATUS':
       return {
         ...state,
@@ -1947,6 +1937,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             currentTab: 'drum',
             drumSettings: restored.drumSettings,
             drumSamples: restored.drumSamples,
+            notifications: restored.notifications,
             importedDrumPreset: restored.importedDrumPreset,
           }
         : {
@@ -2036,7 +2027,18 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             id: `loaded-root-conflicts-${newState.projectGeneration}`,
             type: 'warning',
             title: 'Loaded project has root-note conflicts',
-            message: `${conflicts.join(' ')} Export is blocked until these are resolved. Your loaded zones and audio have been kept.`,
+            message: `${conflicts.join(' ')} Download for OP-XY waits until these are resolved. Your recordings have been kept.`,
+          },
+        ];
+      const displaced = displacedDrumNotice(newState.drumSamples);
+      if (displaced)
+        newState.notifications = [
+          ...newState.notifications,
+          {
+            id: `loaded-displaced-drums-${newState.projectGeneration}`,
+            type: 'warning',
+            title: 'Some drum sounds are exported to other pads than they are shown on',
+            message: displaced,
           },
         ];
       return newState;
@@ -2070,6 +2072,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'UPDATE_ALL_MULTI_SAMPLES': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       return {
         ...state,
         multisampleFiles: state.multisampleFiles.map((file) => {
@@ -2111,6 +2114,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'UPDATE_ALL_DRUM_SAMPLES': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       return {
         ...state,
         drumSamples: state.drumSamples.map((sample) => {
@@ -2139,6 +2143,213 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
   }
 }
 
+/*
+ * Changes that can displace audio.
+ *
+ * All of them are decided here, on the project they really land in: an edit can be queued before
+ * them without any component having rendered it. One that Undo cannot keep is not applied but
+ * kept as a question, together with the whole project it was asked about. A yes can therefore
+ * only apply that very change to that very project, and answering uses the question up.
+ */
+type GuardedEdit = Extract<AppAction, { type: 'COMMIT_GUARDED_EDIT' }>;
+type PreparedImports = Extract<AppAction, { type: 'COMMIT_PREPARED_IMPORTS' }>;
+type PreparedRecordings = Extract<AppAction, { type: 'COMMIT_PREPARED_RECORDINGS' }>;
+export interface UndoQuestion {
+  operationId: string;
+  project: EditableProjectSnapshot;
+  change: GuardedEdit | PreparedImports | PreparedRecordings;
+}
+
+const openQuestion = (state: AppState, operationId: string) =>
+  state.undoQuestions?.find((question) => question.operationId === operationId);
+const closeQuestion = (state: AppState, operationId: string): AppState => ({
+  ...state,
+  undoQuestions: state.undoQuestions?.filter((question) => question.operationId !== operationId),
+});
+
+/** Three places offer guarded edits, and none has more than one open. So the last eight are enough. */
+const answerEdit = (state: AppState, answer: GuardedEditResult): AppState => ({
+  ...state,
+  guardedEditResults: [
+    ...(state.guardedEditResults ?? []).filter(
+      ({ operationId }) => operationId !== answer.operationId,
+    ),
+    answer,
+  ].slice(-8),
+});
+
+function askAboutUndo(state: AppState, change: UndoQuestion['change']): AppState {
+  const { operationId } = change.payload;
+  const receipt = { operationId, status: 'undo-loss' as const };
+  const asked = {
+    ...state,
+    undoQuestions: [
+      ...(state.undoQuestions ?? []),
+      { operationId, project: projectIdentity(state), change },
+    ],
+  };
+  return change.type === 'COMMIT_GUARDED_EDIT'
+    ? answerEdit(asked, receipt)
+    : change.type === 'COMMIT_PREPARED_RECORDINGS'
+      ? { ...asked, recordingCommitResult: receipt }
+      : { ...asked, importCommitResult: receipt };
+}
+
+function applyWithoutUndo(state: AppState, operationId: string): AppState {
+  const question = openQuestion(state, operationId);
+  if (!question) return state;
+  const { change, project } = question;
+  const answered = closeQuestion(state, operationId);
+  if (matchesProject(state, project))
+    return change.type === 'COMMIT_GUARDED_EDIT'
+      ? commitGuardedEdit(answered, change, true)
+      : change.type === 'COMMIT_PREPARED_RECORDINGS'
+        ? commitRecordings(answered, change, true)
+        : commitImports(answered, change, true);
+  if (change.type === 'COMMIT_GUARDED_EDIT')
+    return answerEdit(answered, { operationId, status: 'stale' });
+  if (change.type === 'COMMIT_PREPARED_RECORDINGS') {
+    if (isForOtherProject(state, change.payload.prepared))
+      return commitRecordings(answered, change);
+    const error =
+      'The project changed while this question was open. Nothing was added. Add the recordings again to decide.';
+    return {
+      ...answered,
+      recordingCommitResult: { operationId, status: 'rejected', error, untold: true },
+    };
+  }
+  const error =
+    'The project changed while this question was open. Nothing was added. Add the sounds again to decide.';
+  return {
+    ...answered,
+    importCommitResult: { operationId, status: 'rejected', error, untold: true },
+  };
+}
+
+function commitGuardedEdit(state: AppState, action: GuardedEdit, agreed = false): AppState {
+  const { operationId, expected, edits } = action.payload;
+  if (!matchesProject(state, expected)) return answerEdit(state, { operationId, status: 'stale' });
+  const next = edits.reduce(appReducer, state);
+  if (!agreed && !canRetainUndoSnapshot(state, next)) return askAboutUndo(state, action);
+  return answerEdit(next, { operationId, status: 'applied' });
+}
+
+function commitRecordings(state: AppState, action: PreparedRecordings, agreed = false): AppState {
+  try {
+    if (isForOtherProject(state, action.payload.prepared)) throw new Error(OTHER_PROJECT_OPENED);
+    const committed = finalizeRecordingApplication(action.payload.prepared, state);
+    if (!committed.appliedIds.length)
+      throw new Error(fullInstrument(state.multisampleFiles.length).refusal);
+    const candidate = withFileLoops({
+      ...state,
+      drumSamples: committed.drumSamples,
+      multisampleFiles: committed.multisampleFiles,
+      selectedMultisample: selectionAfter(state, committed),
+    });
+    validateProjectArchiveMetadata(candidate);
+    if (!agreed && !canRetainUndoSnapshot(state, candidate)) return askAboutUndo(state, action);
+    return {
+      ...candidate,
+      recordingCommitResult: {
+        operationId: action.payload.operationId,
+        status: 'committed',
+        appliedIds: committed.appliedIds,
+        retainedIds: committed.retainedIds,
+        assignedCount: committed.assignedCount,
+        overflowCount: committed.overflowCount,
+      },
+      notifications: [
+        ...state.notifications,
+        {
+          id: crypto.randomUUID(),
+          type: 'success',
+          title: 'recordings added',
+          message: `${committed.appliedIds.length} sound${committed.appliedIds.length === 1 ? '' : 's'} added${action.payload.prepared.instrument === 'drum' && committed.overflowCount ? `; ${committed.overflowCount} kept without a pad` : ''}${committed.retainedIds.length ? `; ${committed.retainedIds.length} not added` : ''}${action.payload.remark ? `. ${action.payload.remark}` : ''}`,
+        },
+      ],
+    };
+  } catch (reason) {
+    const message =
+      reason instanceof Error
+        ? reason.message
+        : 'The project changed while recordings were preparing. No recordings were added.';
+    return {
+      ...state,
+      recordingCommitResult: {
+        operationId: action.payload.operationId,
+        status: 'rejected',
+        error: message,
+      },
+      notifications: [
+        ...state.notifications,
+        { id: crypto.randomUUID(), type: 'error', title: 'recordings not added', message },
+      ],
+    };
+  }
+}
+
+function commitImports(state: AppState, action: PreparedImports, agreed = false): AppState {
+  try {
+    const { prepared } = action.payload,
+      committed = finalizeAudioImport(prepared, state);
+    if (!committed.appliedIds.length)
+      throw new Error(
+        committed.noRoom ?? 'No reviewed files could be added; the import review is unchanged.',
+      );
+    const candidate = withFileLoops({
+      ...state,
+      drumSamples: committed.drumSamples,
+      multisampleFiles: committed.multisampleFiles,
+      selectedMultisample: selectionAfter(state, committed),
+    });
+    validateProjectArchiveMetadata(candidate);
+    if (!agreed && !canRetainUndoSnapshot(state, candidate)) return askAboutUndo(state, action);
+    return {
+      ...candidate,
+      importCommitResult: {
+        operationId: action.payload.operationId,
+        status: 'committed',
+        appliedIds: committed.appliedIds,
+        retainedIds: committed.retainedIds,
+        assignedCount: committed.assignedCount,
+        overflowCount: committed.overflowCount,
+      },
+      notifications: [
+        ...state.notifications,
+        {
+          id: crypto.randomUUID(),
+          type: 'success',
+          title: 'audio imported',
+          message:
+            prepared.instrument === 'drum'
+              ? drumImportText(prepared, committed)
+              : `${committed.appliedIds.length} sound${committed.appliedIds.length === 1 ? '' : 's'} added${committed.retainedIds.length ? `; ${committed.retainedIds.length} not added` : ''}`,
+          // Names of sounds to look at need more time than a plain confirmation.
+          duration: prepared.selections.some(({ byOrder }) => byOrder) ? 15_000 : undefined,
+        },
+      ],
+    };
+  } catch (reason) {
+    const message =
+      reason instanceof Error
+        ? reason.message
+        : 'The project changed while importing. No files were added.';
+    return {
+      ...state,
+      // The check of the files is open then and says it, also when it was not before.
+      importCommitResult: {
+        operationId: action.payload.operationId,
+        status: 'rejected',
+        error: message,
+        // Another project closes that check, so the import tells it as a notification.
+        untold: isForOtherProject(state, {
+          projectGeneration: action.payload.prepared.expectedProjectGeneration,
+        }),
+      },
+    };
+  }
+}
+
 // Export for testing
 export { appReducer, initialState };
 
@@ -2156,12 +2367,19 @@ interface AppContextValue {
 }
 const AppContext = createContext<AppContextValue | null>(null);
 
+/** A project starts with the drum pads pinned as they were last, whenever that is. */
+const startProject = (state: AppState) =>
+  createHistory({
+    ...state,
+    isDrumKeyboardPinned: getInitialPinState(COOKIE_KEYS.DRUM_KEYBOARD_PINNED),
+  });
+
 // Provider component
 export function AppContextProvider({ children }: { children: ReactNode }) {
   const [history, dispatch] = useReducer(
     (h: ReturnType<typeof createHistory>, a: AppAction) => reduceHistory(h, a, appReducer),
     initialState,
-    createHistory,
+    startProject,
   );
   const state = history.present;
   const beginEdit = useCallback(
@@ -2237,6 +2455,9 @@ export function useAppContext(): {
     importPresetFile: context.importPresetFile,
   };
 }
+
+/** Changes when another project is opened. A window without a project around it has none. */
+export const useProjectGeneration = () => useContext(AppContext)?.state.projectGeneration;
 
 export function useProjectHistory() {
   const context = useContext(AppContext);

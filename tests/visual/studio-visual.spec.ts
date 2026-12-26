@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { drumAdvanced } from '../e2e/workspace-actions';
 
 // Reviewed pixel baselines. Update only with `npm run test:visual -- --update-snapshots` after a person
 // has compared the new images with the approved references and recorded the review
@@ -38,20 +39,20 @@ for (const scheme of ['light', 'dark'] as const) {
       test('empty drum workbench', async ({ page }) => {
         await page.goto('/#/studio/drum', { waitUntil: 'networkidle' });
         await expect(
-          page.getByRole('region', { name: 'Drum pad instrument, 0 of 24 loaded' }),
+          page.getByRole('heading', { name: 'where are your drum sounds?', exact: true }),
         ).toBeVisible();
-        await page.getByText('Advanced settings +', { exact: true }).click();
+        await drumAdvanced(page).click();
         await expect(
           page.getByRole('button', { name: 'Load demo kit', exact: true }),
         ).toBeVisible();
-        await page.getByText('Advanced settings +', { exact: true }).click();
+        await drumAdvanced(page).click();
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await expect(page).toHaveScreenshot(`drum-empty-${size}-${scheme}.png`, await stable(page));
       });
 
       test('drum workbench with the Studio Seed kit', async ({ page }) => {
         await page.goto('/#/studio/drum', { waitUntil: 'networkidle' });
-        await page.getByText('Advanced settings +', { exact: true }).click();
+        await drumAdvanced(page).click();
         await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
@@ -59,7 +60,7 @@ for (const scheme of ['light', 'dark'] as const) {
         // The load notification auto-dismisses after five seconds; wait so it is never recorded.
         await expect(page.getByText('Studio Seed loaded')).toBeHidden({ timeout: 10_000 });
         // Studio Seed selects its first voice; blur so no transient focus ring is recorded.
-        await page.getByText('Advanced settings +', { exact: true }).click();
+        await drumAdvanced(page).click();
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await expect(page).toHaveScreenshot(`drum-${size}-${scheme}.png`, await stable(page));
       });

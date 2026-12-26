@@ -1,7 +1,7 @@
 import { test, expect, type Download } from './control-audit-test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { openWorkspace, projectAction } from './workspace-actions';
+import { drumAdvanced, openWorkspace, saveToLibrary } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 
 function keyboardTone() {
@@ -71,11 +71,11 @@ test('collections retain mixed presets and export every member despite a search 
 }) => {
   await page.goto('/');
   await openWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await page.getByLabel('Instrument name', { exact: true }).fill('Stage drums');
   await page.getByLabel('Instrument name', { exact: true }).blur();
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Stage drums” to the library in this browser.', { exact: true }),
   ).toBeVisible();
@@ -84,7 +84,7 @@ test('collections retain mixed presets and export every member despite a search 
   await applyAudioImport(page);
   await page.getByLabel('Instrument name', { exact: true }).fill('Stage keys');
   await page.getByLabel('Instrument name', { exact: true }).blur();
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved playable instrument “Stage keys” to the library in this browser.', {
       exact: true,
@@ -136,8 +136,6 @@ test('collections retain mixed presets and export every member despite a search 
   await page.getByRole('button', { name: /^Export collection/ }).click();
   await assertBundle(await pending);
   await page.getByLabel('Search presets, descriptions, and tags', { exact: true }).fill('');
-  const offlineNotice = page.getByRole('button', { name: 'Got it', exact: true });
-  if (await offlineNotice.isVisible()) await offlineNotice.click();
   await page.screenshot({ path: 'output/playwright/collections-desktop.png', fullPage: true });
   await openWorkspace(page, 'multisample');
   await expect(page.getByLabel('Instrument name', { exact: true })).toHaveValue(

@@ -135,7 +135,9 @@ describe('guarded recording application', () => {
       assignedCount: 23,
       overflowCount: 2,
     });
-    expect(history.present.notifications.at(-1)?.message).toBe('25 takes added; 2 kept unassigned');
+    expect(history.present.notifications.at(-1)?.message).toBe(
+      '25 sounds added; 2 kept without a pad',
+    );
     expect(
       history.present.drumSamples.slice(0, 24).filter((sample) => sample.isLoaded),
     ).toHaveLength(24);

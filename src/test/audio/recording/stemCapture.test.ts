@@ -413,6 +413,90 @@ describe('StemCaptureEngine', () => {
     });
     await engine.run(settings, 'input', 8);
     expect(callbacks).toHaveLength(1);
-    expect(errors.join(' ')).toMatch(/actual input format/i);
+    // One bar without a tail cannot be shorter.
+    expect(errors).toEqual([
+      'These recordings do not fit in the 64 MiB that this window can hold. Download what is in Review, then close this window and open it again, or use an input at 48 kHz or lower, or use an input in mono.',
+    ]);
+  });
+
+  it.each([
+    [{ bars: 8, tailSeconds: 1 }, 'Use fewer bars, or a shorter tail under Advanced.'],
+    [{ bars: 9, tailSeconds: 1 }, 'Use fewer bars.'],
+    [{ bars: 9, tailSeconds: 0 }, 'Use fewer bars.'],
+    // Without the tail it is still too long, by the settling time.
+    [{ bars: 8, tailSeconds: 1, settleMs: 2000 }, 'Use fewer bars.'],
+  ])('advises for a length of %o only what makes it fit', (length, advice) => {
+    expect(() => validateStemSettings({ ...settings, ...length })).toThrow(
+      new Error(`Music plus tail must be 16 seconds or less. ${advice}`),
+    );
+  });
+
+  it('advises a shorter settling time, which is always what is too long when the music fits', () => {
+    expect(() =>
+      validateStemSettings({ ...settings, bars: 8, settleMs: 2000, latencyMs: 0 }),
+    ).toThrow(/Use fewer bars, or a shorter settling time under Advanced\.$/);
+  });
+
+  const REVIEW = 'Download what is in Review, then close this window and open it again';
+  it.each([
+    // [settings, bytes in Review, sample rate, advice]
+    [
+      { bars: 4, tailSeconds: 1 },
+      45e6,
+      96_000,
+      'Use fewer bars, or a shorter tail under Advanced.',
+    ],
+    [{ bars: 4, tailSeconds: 0 }, 46e6, 96_000, 'Use fewer bars.'],
+    [{ bars: 1, tailSeconds: 4 }, 48e6, 96_000, 'Use a shorter tail under Advanced.'],
+    // Two tracks: a shorter tail is not enough alone, one track is.
+    [
+      { bars: 4, tailSeconds: 0.2, tracks: [1, 2] },
+      42e6,
+      96_000,
+      'Use fewer bars, or fewer tracks at a time.',
+    ],
+    // Nothing here makes it fit, and neither would another input.
+    [{ bars: 4, tailSeconds: 1 }, 66e6, 48_000, `${REVIEW}.`],
+    [
+      { bars: 1, tailSeconds: 0 },
+      59e6,
+      48_000,
+      `${REVIEW}, or use an input at 44.1 kHz or lower, or use an input in mono.`,
+    ],
+    // Four tracks of 14 seconds in Review, then five: also an empty Review is not enough.
+    [
+      { bars: 2, bpm: 40, tailSeconds: 2, tracks: [1, 2, 3, 4, 5] },
+      4 * 14 * 768_000,
+      96_000,
+      'Use an input at 32 kHz or lower.',
+    ],
+    // Nothing is enough by itself.
+    [
+      { bars: 2, bpm: 40, tailSeconds: 2, tracks: [1, 2, 3, 4, 5, 6, 7] },
+      66e6,
+      96_000,
+      `${REVIEW}. Then choose fewer tracks at a time.`,
+    ],
+  ])('advises for a size only what makes it fit: %o, %d bytes, %d Hz', async (...values) => {
+    const [part, bytes, sampleRate, advice] = values,
+      errors: string[] = [],
+      wanted = { ...settings, ...part };
+    const engine = new StemCaptureEngine({
+      createCapture: (value) => ({
+        enableInput: async () => true,
+        start: () =>
+          value.onStatus({ state: 'recording', elapsedFrames: 1, sampleRate, channels: 2 }),
+        stop: async () => undefined,
+        dispose: async () => undefined,
+        clockSnapshot: () => ({ audioTime: 0, sampleRate, performanceTime: performance.now() }),
+      }),
+      midi: { isConnected: () => true, send: vi.fn(), clear: vi.fn() },
+      retainedUsage: () => ({ count: 1, bytes, tracks: [8] }),
+      onError: (message) => errors.push(message),
+    });
+    await engine.run(wanted, 'input');
+    expect(errors).toEqual([
+      `These recordings do not fit in the 64 MiB that this window can hold. ${advice}`,
+    ]);
   });
 });

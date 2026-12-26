@@ -1,48 +1,21 @@
 import type { DragEvent } from 'react';
 import type { DrumSample } from '../../context/AppContext';
+import { DRUM_LAYOUT } from '../../utils/drumLayout';
+import { slicePadText } from '../../utils/drumPlaces';
 
 export const SLICE_DRAG_TYPE = 'application/x-op-patchstudio-slice-id';
 
-export const SLICE_PAD_GROUPS = [
-  {
-    name: 'Lower octave',
-    upper: [
-      { label: 'KD2', index: 1 },
-      { label: 'SD2', index: 3 },
-      { label: 'CLP', index: 5 },
-      { label: 'CH', index: 8 },
-      { label: 'OH', index: 10 },
-    ],
-    lower: [
-      { label: 'KD1', index: 0 },
-      { label: 'SD1', index: 2 },
-      { label: 'RIM', index: 4 },
-      { label: 'TB', index: 6 },
-      { label: 'SH', index: 7 },
-      { label: 'CL', index: 9 },
-      { label: 'CAB', index: 11 },
-    ],
-  },
-  {
-    name: 'Upper octave',
-    upper: [
-      { label: 'RC', index: 13 },
-      { label: 'CC', index: 15 },
-      { label: 'COW', index: 17 },
-      { label: 'LC', index: 20 },
-      { label: 'HC', index: 22 },
-    ],
-    lower: [
-      { label: 'LT1', index: 12 },
-      { label: 'MT', index: 14 },
-      { label: 'HT', index: 16 },
-      { label: 'TRI', index: 18 },
-      { label: 'LT2', index: 19 },
-      { label: 'WS', index: 21 },
-      { label: 'GUI', index: 23 },
-    ],
-  },
-] as const;
+/** The pads of one octave as they are on the keyboard: black keys above, white keys below. */
+const row = (places: readonly number[], octave: number) =>
+  places.map((place) => {
+    const index = octave * 12 + place;
+    return { label: DRUM_LAYOUT[index].label, index };
+  });
+export const SLICE_PAD_GROUPS = ['Lower octave', 'Upper octave'].map((name, octave) => ({
+  name,
+  upper: row([1, 3, 5, 8, 10], octave),
+  lower: row([0, 2, 4, 6, 7, 9, 11], octave),
+}));
 
 interface Props {
   existingSamples: readonly DrumSample[];
@@ -87,7 +60,7 @@ export function SliceKeyboardMapping({
     const rangeId = assignedByKey.get(index),
       soundNumber = rangeId ? rangeNumber.get(rangeId) : undefined,
       existing = existingSamples[index]?.isLoaded ? existingSamples[index] : null;
-    const detail = soundNumber ? `Sound ${soundNumber}` : existing?.name || 'Empty';
+    const detail = slicePadText(index, existingSamples, ranges, mapping);
     return (
       <button
         key={index}
@@ -138,8 +111,10 @@ export function SliceKeyboardMapping({
             </>
           ) : existing ? (
             'Loaded'
+          ) : detail === 'Empty' ? (
+            detail
           ) : (
-            'Empty'
+            'In use'
           )}
         </small>
       </button>
@@ -148,7 +123,7 @@ export function SliceKeyboardMapping({
   return (
     <section aria-label="OP-XY slice destinations" style={{ marginTop: '1rem' }}>
       <strong>OP-XY destinations</strong>
-      <small style={{ display: 'block' }}>Scroll horizontally to see all destination keys.</small>
+      <small style={{ display: 'block' }}>Scroll horizontally to see all pads.</small>
       <div
         role="region"
         aria-label="OP-XY destination scroll area"

@@ -102,7 +102,7 @@ describe('multisample settings under StrictMode', () => {
   it.each([
     ['playmode', 'playmode', 'SET_MULTISAMPLE_PLAYMODE', 'mono'],
     ['tuningRoot', 'tuning-root', 'SET_MULTISAMPLE_TUNING_ROOT', 7],
-    ['loopEnabled', 'multisample-loop-enabled', 'SET_MULTISAMPLE_LOOP_ENABLED', false],
+    ['loopEnabled', 'multisample-loop-enabled', 'SET_MULTISAMPLE_LOOP_ENABLED', true],
     ['loopOnRelease', 'multisample-loop-onrelease', 'SET_MULTISAMPLE_LOOP_ON_RELEASE', false],
     ['portamentoType', 'portamento-type', 'SET_MULTISAMPLE_PORTAMENTO_TYPE', 'exponential'],
   ] as const)(
@@ -118,7 +118,11 @@ describe('multisample settings under StrictMode', () => {
       }
 
       expect(actions).toEqual([{ type, payload: value }]);
-      expect(settings()).toEqual({ ...before, [key]: value });
+      expect(settings()).toEqual({
+        ...before,
+        [key]: value,
+        ...(key === 'loopEnabled' && { loopSetBy: 'chosen' }),
+      });
       fireEvent.click(screen.getByRole('button', { name: 'undo' }));
       expect(settings()).toEqual(before);
     },
@@ -218,13 +222,11 @@ describe('multisample settings under StrictMode', () => {
     expect(settings()).toEqual(defaults);
     const resetBatches = actions.filter((action) => action.type === 'BATCH_EDIT');
     expect(resetBatches).toHaveLength(1);
-    expect(resetBatches[0].payload).toHaveLength(13);
+    expect(resetBatches[0].payload).toHaveLength(12);
     // Reconstruct createTrueDefaultSettings explicitly so the test-only commit
     // also passes before the component refactor, without exporting production helpers.
     const trueDefaults = {
       playmode: 'poly',
-      loopEnabled: true,
-      loopOnRelease: true,
       transpose: 0,
       velocitySensitivity: 20,
       volume: 69,
@@ -248,8 +250,7 @@ describe('multisample settings under StrictMode', () => {
       { type: 'SET_MULTISAMPLE_TUNING_ROOT', payload: trueDefaults.tuningRoot },
       { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: trueDefaults.ampEnvelope },
       { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: trueDefaults.filterEnvelope },
-      { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: trueDefaults.loopEnabled },
-      { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: trueDefaults.loopOnRelease },
+      { type: 'RESET_MULTISAMPLE_LOOP' },
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'undo' }));
     expect(settings()).toEqual(edited);

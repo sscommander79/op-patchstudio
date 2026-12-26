@@ -1,4 +1,5 @@
 // Import utilities for preset validation and conversion
+import { internalToPercent } from './valueConversions';
 
 export interface DrumPresetJson {
   type: 'drum';
@@ -87,9 +88,7 @@ function boundedJson(value: unknown, depth = 0, counter = { values: 0 }): void {
     boundedJson(item, depth + 1, counter);
   }
 }
-function validateKnown(data: Record<string, unknown>): void {
-  const engine = data.engine;
-  if (engine === undefined) return validateKnownWithoutEngine(data);
+function validateEngine(engine: unknown): void {
   if (!plain(engine)) throw new Error('Invalid "engine" field');
   if (
     engine.playmode !== undefined &&
@@ -111,24 +110,9 @@ function validateKnown(data: Record<string, unknown>): void {
     number(engine['portamento.type'], 0, 32767, 'engine.portamento.type');
   if (engine['tuning.root'] !== undefined)
     number(engine['tuning.root'], 0, 11, 'engine.tuning.root', true);
-  if (data.name !== undefined && (typeof data.name !== 'string' || data.name.length > 256))
-    throw new Error('Invalid preset name');
-  if (data.octave !== undefined) number(data.octave, -8, 8, 'octave', true);
-  if (data.envelope !== undefined) {
-    if (!plain(data.envelope)) throw new Error('Invalid envelope');
-    for (const section of ['amp', 'filter'] as const) {
-      const envelope = data.envelope[section];
-      if (envelope === undefined) continue;
-      if (!plain(envelope)) throw new Error(`Invalid envelope.${section}`);
-      for (const key of ['attack', 'decay', 'sustain', 'release'] as const)
-        if (envelope[key] !== undefined)
-          number(envelope[key], 0, 32767, `envelope.${section}.${key}`, true);
-    }
-  }
-  for (const key of ['fx', 'lfo'] as const)
-    if (data[key] !== undefined && !plain(data[key])) throw new Error(`Invalid ${key}`);
 }
-function validateKnownWithoutEngine(data: Record<string, unknown>): void {
+function validateKnown(data: Record<string, unknown>): void {
+  if (data.engine !== undefined) validateEngine(data.engine);
   if (data.name !== undefined && (typeof data.name !== 'string' || data.name.length > 256))
     throw new Error('Invalid preset name');
   if (data.octave !== undefined) number(data.octave, -8, 8, 'octave', true);
@@ -262,24 +246,20 @@ export async function importPresetFromFile(
   }
 }
 
-// Helper function to convert internal values to UI percentages
-export function internalToPercent(internal: number): number {
-  return Math.round((internal / 32767) * 100);
-}
-
 // Extract settings from imported preset for UI
 export function extractDrumSettings(preset: DrumPresetJson) {
   const engine = preset.engine ?? {};
+  // Zero is a setting like any other; only one that is missing gets its default.
+  const percent = (value: number | undefined, missing: number) =>
+    value === undefined ? missing : internalToPercent(value);
 
   return {
     presetSettings: {
-      playmode: engine.playmode || 'poly',
-      transpose: engine.transpose || 0,
-      velocity: engine['velocity.sensitivity']
-        ? internalToPercent(engine['velocity.sensitivity'])
-        : 20,
-      volume: engine.volume ? internalToPercent(engine.volume) : 69,
-      width: engine.width ? internalToPercent(engine.width) : 0,
+      playmode: engine.playmode ?? 'poly',
+      transpose: engine.transpose ?? 0,
+      velocity: percent(engine['velocity.sensitivity'], 20),
+      volume: percent(engine.volume, 69),
+      width: percent(engine.width, 0),
     },
   };
 }

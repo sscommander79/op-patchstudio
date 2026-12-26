@@ -13,7 +13,10 @@ permissions:
 jobs:
   quality-and-chromium:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Every limit here is at least twice the time on an ordinary runner: some are that much slower.
+    # Playwright empties its output folder when it starts, so each run has a folder of its own, and
+    # so has its HTML report. All of them are uploaded together.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,26 +29,64 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e:production -- --project=chromium --grep-invert='toolbar-layout-stability\.spec\.ts' --global-timeout=1200000
-        timeout-minutes: 23
       - name: Toolbar layout stability (production Chromium)
-        run: npm run test:e2e:production -- tests/e2e/toolbar-layout-stability.spec.ts --project=chromium --global-timeout=360000
-        timeout-minutes: 8
-      - run: npm run test:e2e:storage-integration -- --project=chromium
+        if: ${{ !cancelled() }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/html/toolbar
+        run: npm run test:e2e:production -- tests/e2e/toolbar-layout-stability.spec.ts --project=chromium --global-timeout=480000 --output=test-results/toolbar
+        timeout-minutes: 10
+      - run: npm run test:e2e:storage-integration -- --project=chromium --global-timeout=180000 --output=test-results/storage-integration
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/html/storage-integration
+        timeout-minutes: 4
       - name: Dev-origin stale service worker recovery
-        run: npm run test:e2e:dev-origin
+        run: npm run test:e2e:dev-origin -- --global-timeout=420000 --output=test-results/dev-origin
+        timeout-minutes: 8
       - name: Synthetic recording and guided multisampling
-        run: npm run test:e2e:recording
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/html/recording
+        run: npm run test:e2e:recording -- --global-timeout=480000 --output=test-results/recording
+        timeout-minutes: 10
       - name: Synthetic OP-XY stem recording
         env:
           PLAYWRIGHT_FAKE_AUDIO_FILE: /tmp/opstudio-ci-stem-audio.wav
           PLAYWRIGHT_STEM_FAKE_DEVICE: '1'
-        run: npx playwright test --config=playwright.stem-recording.config.ts
+        run: npx playwright test --config=playwright.stem-recording.config.ts --global-timeout=240000 --output=test-results/stem-recording
+        timeout-minutes: 5
       - name: Upload Chromium failure evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: chromium-failures
+          path: test-results
+          retention-days: 14
+
+  # The whole suite in Chromium, one test at a time, takes over half an hour, so two machines share it.
+  chromium-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:production -- --project=chromium --grep-invert='toolbar-layout-stability\.spec\.ts' --shard=${{ matrix.shard }}/2 --global-timeout=2400000 --output=test-results/chromium
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/html/chromium
+        timeout-minutes: 43
+      - name: Upload Chromium failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chromium-suite-failures-${{ matrix.shard }}
           path: test-results
           retention-days: 14
 
@@ -77,47 +118,15 @@ jobs:
   scheduled-browser-matrix:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - name: Start virtual audio output for Firefox
-        run: |
-          sudo apt-get install -y pulseaudio
-          pulseaudio --start --exit-idle-time=-1
-          pactl list short sinks
-      - run: npm run test:e2e:production
-      - run: npm run test:e2e:storage-integration
-      - name: Synthetic recording and guided multisampling
-        run: npm run test:e2e:recording
-      - name: Synthetic OP-XY stem recording
-        env:
-          PLAYWRIGHT_FAKE_AUDIO_FILE: /tmp/opstudio-ci-stem-audio.wav
-          PLAYWRIGHT_STEM_FAKE_DEVICE: '1'
-        run: npx playwright test --config=playwright.stem-recording.config.ts
-
-      - name: Upload scheduled matrix failure evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: scheduled-matrix-failures
-          path: test-results
-          retention-days: 14
-
-  browser-regressions:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The full suite takes 20 minutes in Chromium on an ordinary runner and up to an hour in WebKit.
+    # The limits inside leave time for the set-up, the suites after it and the upload.
+    timeout-minutes: 175
     strategy:
       fail-fast: false
       matrix:
         include:
+          - project: chromium
+            browser: chromium
           - project: firefox
             browser: firefox
           - project: webkit
@@ -141,8 +150,70 @@ jobs:
           sudo apt-get install -y pulseaudio
           pulseaudio --start --exit-idle-time=-1
           pactl list short sinks
+      - run: npm run test:e2e:production -- --project="${{ matrix.project }}" --global-timeout=7200000 --output=test-results/suite
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/html/suite
+        timeout-minutes: 124
+      - name: Storage integration
+        if: ${{ !cancelled() }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/html/storage-integration
+        run: npm run test:e2e:storage-integration -- --project="${{ matrix.project }}" --global-timeout=300000 --output=test-results/storage-integration
+        timeout-minutes: 7
+      - name: Synthetic recording and guided multisampling
+        if: ${{ !cancelled() && matrix.project == 'chromium' }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: test-results/html/recording
+        run: npm run test:e2e:recording -- --global-timeout=480000 --output=test-results/recording
+        timeout-minutes: 10
+      - name: Synthetic OP-XY stem recording
+        if: ${{ !cancelled() && matrix.project == 'chromium' }}
+        env:
+          PLAYWRIGHT_FAKE_AUDIO_FILE: /tmp/opstudio-ci-stem-audio.wav
+          PLAYWRIGHT_STEM_FAKE_DEVICE: '1'
+        run: npx playwright test --config=playwright.stem-recording.config.ts --global-timeout=240000 --output=test-results/stem-recording
+        timeout-minutes: 5
+
+      - name: Upload scheduled matrix failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scheduled-matrix-failures-${{ matrix.project }}
+          path: test-results
+          retention-days: 14
+
+  browser-regressions:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: firefox, browser: firefox, shard: 1, shards: 2 }
+          - { project: firefox, browser: firefox, shard: 2, shards: 2 }
+          - { project: webkit, browser: webkit, shard: 1, shards: 2 }
+          - { project: webkit, browser: webkit, shard: 2, shards: 2 }
+          - { project: Mobile Chrome, browser: chromium, shard: 1, shards: 1 }
+          - { project: Mobile Safari, browser: webkit, shard: 1, shards: 2 }
+          - { project: Mobile Safari, browser: webkit, shard: 2, shards: 2 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Start virtual audio output for Firefox
+        if: matrix.browser == 'firefox'
+        run: |
+          sudo apt-get install -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl list short sinks
       - name: Functional regressions across desktop and mobile browser profiles
-        timeout-minutes: 18
+        timeout-minutes: 48
         env:
           PLAYWRIGHT_PRODUCTION: '1'
         run: >-
@@ -154,6 +225,7 @@ jobs:
           tests/e2e/studio-design-contract.spec.ts
           tests/e2e/table-control-audit.spec.ts
           tests/e2e/multisample-table-audit.spec.ts
+          tests/e2e/multisample-preview.spec.ts
           tests/e2e/focus-control-audit.spec.ts
           tests/e2e/library-control-audit.spec.ts tests/e2e/instrument-utility-audit.spec.ts tests/e2e/shell-utility-audit.spec.ts tests/e2e/library-order-audit.spec.ts tests/e2e/drum-row-actions-audit.spec.ts tests/e2e/focus-entry-audit.spec.ts tests/e2e/envelope-control-audit.spec.ts tests/e2e/marker-actions-audit.spec.ts
           tests/e2e/guide-control-audit.spec.ts
@@ -162,12 +234,22 @@ jobs:
           tests/e2e/directory-upload-helper.spec.ts
           tests/e2e/modal-cancellation-audit.spec.ts
           tests/e2e/mobile-row-drop-audit.spec.ts
+          tests/e2e/background-processing.spec.ts
+          tests/e2e/library-export-queue.spec.ts
+          tests/e2e/loop-finder.spec.ts
+          tests/e2e/excluded-zone-replacement.spec.ts
+          tests/e2e/wrong-note-warning.spec.ts
+          tests/e2e/drum-kit-sampling.spec.ts
+          tests/e2e/several-sounds.spec.ts
+          tests/e2e/toolbar-layout-stability.spec.ts
+          tests/e2e/drum-keyboard-pin.spec.ts
           --project="${{ matrix.project }}" --reporter=github,list
-          --global-timeout=900000 --max-failures=15
+          --shard=${{ matrix.shard }}/${{ matrix.shards }}
+          --global-timeout=2700000 --max-failures=15
       - name: Upload failure evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-regression-failures-${{ matrix.project }}
+          name: browser-regression-failures-${{ matrix.project }}-${{ matrix.shard }}
           path: test-results
           retention-days: 14

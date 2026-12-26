@@ -1,22 +1,22 @@
 import { useState } from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DrumFocusWorkspace } from '../../components/drum/DrumFocusWorkspace';
+import { DrumSampleSettingsModal } from '../../components/drum/DrumSampleSettingsModal';
+import { DrumMove, WaitingSounds } from '../../components/drum/DrumPlaces';
+import { DrumSoundSettings } from '../../components/drum/DrumSoundSettings';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
 
 function Harness({
-  onSelect = vi.fn(),
-  compact = false,
-  acceptSelection = true,
   fallback = false,
+  onRecord = vi.fn(),
 }: {
-  onSelect?: (index: number) => void;
-  compact?: boolean;
-  acceptSelection?: boolean;
   fallback?: boolean;
+  onRecord?: (index: number) => void;
 }) {
   const { state, dispatch } = useAppContext();
   const [selected, setSelected] = useState(0);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const sample = (name: string, isAssigned: boolean) => {
     const audioBuffer = new AudioBuffer({ numberOfChannels: 1, length: 100, sampleRate: 44100 });
     return {
@@ -54,19 +54,23 @@ function Harness({
         seed pad
       </button>
       <button onClick={() => dispatch({ type: 'UNDO' })}>undo</button>
-      <button onClick={() => setSelected(1)}>outside pad</button>
       <output aria-label="current pad mode">{state.drumSamples[0].playmode}</output>
       <DrumFocusWorkspace
-        compact={compact}
         selectedIndex={selected}
-        onSelect={(index) => {
-          if (acceptSelection) setSelected(index);
-          onSelect(index);
-        }}
+        onAddSounds={vi.fn()}
         onFileUpload={vi.fn()}
         onClear={vi.fn()}
-        onRecord={vi.fn()}
-        onSlice={vi.fn()}
+        onRecord={onRecord}
+      />
+      <DrumSoundSettings selectedIndex={selected} onSelect={setSelected} onSlice={vi.fn()} />
+      <DrumMove selectedIndex={selected} onMoved={setSelected} />
+      <WaitingSounds selectedIndex={selected} onSelect={setSelected} />
+      {/* The table opens this window for its row. */}
+      <button onClick={() => setOptionsOpen(true)}>sample options</button>
+      <DrumSampleSettingsModal
+        isOpen={optionsOpen}
+        onClose={() => setOptionsOpen(false)}
+        sampleIndex={selected}
       />
     </>
   );
@@ -118,16 +122,7 @@ function TrimHarness() {
           duration: stored.audioBuffer?.duration,
         })}
       </output>
-      {mounted && (
-        <DrumFocusWorkspace
-          selectedIndex={0}
-          onSelect={vi.fn()}
-          onFileUpload={vi.fn()}
-          onClear={vi.fn()}
-          onRecord={vi.fn()}
-          onSlice={vi.fn()}
-        />
-      )}
+      {mounted && <DrumSoundSettings selectedIndex={0} onSelect={vi.fn()} onSlice={vi.fn()} />}
     </>
   );
 }
@@ -145,88 +140,6 @@ const typeAndLeave = (label: string, text: string) => {
 };
 
 describe('DrumFocusWorkspace', () => {
-  it.each([true, false])(
-    'preserves mounted focus or recovers lost focus when compact changes from %s',
-    (compact) => {
-      const editor = (value: boolean) => (
-        <AppContextProvider>
-          <DrumFocusWorkspace
-            compact={value}
-            selectedIndex={0}
-            onSelect={vi.fn()}
-            onFileUpload={vi.fn()}
-            onClear={vi.fn()}
-            onRecord={vi.fn()}
-            onSlice={vi.fn()}
-          />
-        </AppContextProvider>
-      );
-      const view = render(editor(compact));
-      if (compact) {
-        fireEvent.click(screen.getByRole('button', { name: 'Organize →' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Detailed sample editor' }));
-      }
-      const next = screen.getByRole('button', { name: 'Next pad →' });
-      act(() => next.focus());
-      expect(next).toHaveFocus();
-      view.rerender(editor(!compact));
-      if (compact) {
-        expect(next).toHaveFocus();
-      } else {
-        expect(screen.getByRole('heading', { name: 'No sound assigned' })).toHaveFocus();
-      }
-      expect(
-        screen.queryByRole('button', { name: 'Back to compact editor' }),
-      ).not.toBeInTheDocument();
-    },
-  );
-
-  it.each([true, false])(
-    'does not steal outside focus after an unchanged or rejected editor selection (accept=%s)',
-    (acceptSelection) => {
-      render(
-        <AppContextProvider>
-          <Harness compact acceptSelection={acceptSelection} />
-        </AppContextProvider>,
-      );
-      fireEvent.click(screen.getByRole('button', { name: 'seed tray' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Organize →' }));
-      fireEvent.click(screen.getByRole('button', { name: 'tray sound' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Detailed sample editor' }));
-      const back = screen.getByRole('button', { name: 'Back to compact editor' });
-      act(() => back.focus());
-      act(() => back.blur());
-      const tray = screen.getByRole('button', { name: 'tray sound' });
-      if (acceptSelection) expect(tray).toHaveAttribute('aria-current', 'true');
-      fireEvent.click(tray);
-      const outside = screen.getByRole('button', { name: 'outside pad' });
-      act(() => outside.focus());
-      fireEvent.click(outside);
-      expect(outside).toHaveFocus();
-    },
-  );
-
-  it('expires unchanged editor selection intent before a later pad reset with body focused', () => {
-    render(
-      <AppContextProvider>
-        <Harness compact />
-      </AppContextProvider>,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'seed tray' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Organize →' }));
-    fireEvent.click(screen.getByRole('button', { name: 'tray sound' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Detailed sample editor' }));
-    const back = screen.getByRole('button', { name: 'Back to compact editor' });
-    act(() => back.focus());
-    act(() => back.blur());
-    const tray = screen.getByRole('button', { name: 'tray sound' });
-    expect(tray).toHaveAttribute('aria-current', 'true');
-    fireEvent.click(tray);
-    expect(document.body).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'outside pad' }));
-    expect(document.body).toHaveFocus();
-  });
-
   it('keeps displayed and stored endpoints equal when a zero-length range rejects crossing edits', () => {
     render(
       <AppContextProvider>
@@ -276,62 +189,83 @@ describe('DrumFocusWorkspace', () => {
     expect(storedTrim()).toMatchObject({ inPoint: 0, outPoint: duration });
   });
 
-  it('moves through pads in the focused editor without leaving it', () => {
+  it('moves through the pads, and names each with its plain name', () => {
     render(
       <AppContextProvider>
         <Harness />
       </AppContextProvider>,
     );
-    expect(screen.getByRole('button', { name: 'Previous pad' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Next pad →' }));
-    expect(screen.getByRole('heading', { name: /pad 2/i })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Add sample' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Previous pad' }));
-    expect(screen.getByRole('heading', { name: /pad 1/i })).toBeVisible();
-    for (let index = 0; index < 23; index++)
-      fireEvent.click(screen.getByRole('button', { name: 'Next pad →' }));
-    expect(screen.getByRole('heading', { name: /pad 24/i })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Next pad →' })).toBeDisabled();
+    const [previous, next] = ['Previous pad', 'Next pad'].map((name) =>
+      screen.getByRole('button', { name }),
+    );
+    expect(previous).toBeDisabled();
+    expect(screen.getByText('Pad 1, kick')).toBeVisible();
+    fireEvent.click(next);
+    expect(screen.getByText('Pad 2, kick alt')).toBeVisible();
+    fireEvent.click(previous);
+    for (let index = 0; index < 23; index++) fireEvent.click(next);
+    expect(screen.getByText('Pad 24, guiro')).toBeVisible();
+    expect(next).toBeDisabled();
   });
 
-  it('shows intentional Add and Record actions for an empty selected pad', () => {
+  it('offers for an empty pad only what can be done with it', () => {
     render(
       <AppContextProvider>
         <Harness />
       </AppContextProvider>,
     );
-    expect(screen.getByRole('heading', { name: /pad 1/i })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Add sample' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Record here' })).toBeEnabled();
-    // The pad is already selected, so the copy must not ask the user to select it.
-    expect(
-      screen.getByText('This selected pad is empty. Add a sample or record a sound into it.'),
-    ).toBeVisible();
-    expect(screen.queryByText(/select it first/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'No sound assigned' })).toBeVisible();
+    for (const name of ['Add sounds', 'Record here'])
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    for (const name of ['Listen', 'Trim', 'Replace', 'Slice this sound'])
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Remove →' })).toBeNull();
+    expect(screen.queryByLabelText('Play mode')).toBeNull();
   });
 
-  it('keeps unassigned audio visible and gives exact occupied-target feedback', () => {
+  it('shows a sound without a pad, moves it to a pad and never records over pad 24 for it', () => {
+    const onRecord = vi.fn();
     render(
       <AppContextProvider>
-        <Harness />
+        <Harness onRecord={onRecord} />
       </AppContextProvider>,
     );
+    expect(screen.queryByRole('region', { name: 'Sounds without a pad' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'seed tray' }));
-    expect(screen.getByRole('region', { name: 'Unassigned sounds' })).toHaveTextContent(
-      'tray sound',
-    );
     fireEvent.click(screen.getByRole('button', { name: 'tray sound' }));
+    expect(screen.getByRole('button', { name: 'tray sound' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(screen.getByText('Without a pad')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Record here' }));
+    expect(onRecord).not.toHaveBeenCalled();
     expect(screen.getByText(/pad 1 is empty/i)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Move or swap' }));
+    expect(screen.getByText('Pad 1, kick')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'tray sound' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Sounds without a pad' })).toBeNull();
   });
 
-  it('owns Detailed edit focus, Escape, nested focus restoration, and one-step Undo', async () => {
+  it('offers zero crossing for every sound that has audio', () => {
+    render(
+      <AppContextProvider>
+        <Harness />
+      </AppContextProvider>,
+    );
+    expect(screen.queryByRole('button', { name: 'Apply zero crossing' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'seed pad' }));
+    expect(screen.getByRole('button', { name: 'Apply zero crossing' })).toBeEnabled();
+  });
+
+  it('keeps focus in the window Sample options, Escape, nested focus restoration, and one-step Undo', async () => {
     render(
       <AppContextProvider>
         <Harness />
       </AppContextProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'seed pad' }));
-    const detailed = screen.getByRole('button', { name: 'Detailed edit' });
+    const detailed = screen.getByRole('button', { name: 'sample options' });
     detailed.focus();
     fireEvent.click(detailed);
     const editor = await screen.findByRole('dialog', { name: 'Sample options' });
@@ -354,13 +288,13 @@ describe('DrumFocusWorkspace', () => {
     );
     expect(screen.getByLabelText('current pad mode')).toHaveTextContent('loop');
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Detailed edit' })),
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'sample options' })),
     );
     fireEvent.click(screen.getByRole('button', { name: 'undo' }));
     expect(screen.getByLabelText('current pad mode')).toHaveTextContent('oneshot');
 
-    screen.getByRole('button', { name: 'Detailed edit' }).focus();
-    fireEvent.click(screen.getByRole('button', { name: 'Detailed edit' }));
+    screen.getByRole('button', { name: 'sample options' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'sample options' }));
     const reopened = await screen.findByRole('dialog', { name: 'Sample options' });
     fireEvent.change(within(reopened).getByRole('combobox'), { target: { value: 'gate' } });
     fireEvent.click(within(reopened).getByRole('button', { name: 'Cancel' }));
@@ -368,10 +302,10 @@ describe('DrumFocusWorkspace', () => {
   });
 });
 
-it.each([true, false])('shows persistent fallback notice in compact=%s focus', async (compact) => {
+it('shows the notice about a changed sample rate all the time', async () => {
   render(
     <AppContextProvider>
-      <Harness compact={compact} fallback />
+      <Harness fallback />
     </AppContextProvider>,
   );
   fireEvent.click(screen.getByText('seed pad'));

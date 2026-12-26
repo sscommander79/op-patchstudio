@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useCallback, useRef, useState } from 'react';
 import { useAppContext } from '../context/AppContext';
 import { sessionStorageIndexedDB } from '../utils/sessionStorageIndexedDB';
 
@@ -104,9 +104,10 @@ export function useSessionManagement() {
                 ? { status: 'saved', error: null, lastSavedAt: Date.now() }
                 : { status: 'idle' },
           });
-          if (revision.current.number !== savingRevision) saveRequested.current = true;
+          // What was asked for meanwhile is written already, unless something was edited since.
+          saveRequested.current = revision.current.number !== savingRevision;
         } catch (error) {
-          saveRequested.current = false;
+          // What was asked for meanwhile stays, and gives one more attempt.
           if (attempt === saveAttempt.current)
             dispatch({
               type: 'SET_SESSION_SAVE_STATUS',
@@ -121,14 +122,19 @@ export function useSessionManagement() {
     return saveInFlight.current;
   }, [dispatch, checkStartup]);
 
+  useLayoutEffect(() => {
+    // An edit can overtake the word of the write before it, so what is written decides.
+    if (state.sessionSaveStatus === 'saved' && revision.current.number > savedRevision.current)
+      dispatch({ type: 'SET_SESSION_SAVE_STATUS', payload: { status: 'idle' } });
+  });
+
   useEffect(() => {
     // Do not manufacture an empty recovery snapshot merely by opening the app.
     // Every actual edit increments the revision, including settings-only edits.
     if (!ready || state.isSessionRestorationModalOpen || revision.current.number === 0) return;
-    if (currentState.current.sessionSaveStatus === 'saved')
-      dispatch({ type: 'SET_SESSION_SAVE_STATUS', payload: { status: 'idle' } });
     const timer = setTimeout(() => {
-      void saveSession();
+      // A write that ran meanwhile may have taken this edit with it.
+      if (revision.current.number > savedRevision.current) void saveSession();
     }, 100);
     return () => clearTimeout(timer);
   }, [
@@ -144,7 +150,6 @@ export function useSessionManagement() {
     state.selectedMultisample,
     state.isDrumKeyboardPinned,
     state.isMultisampleKeyboardPinned,
-    dispatch,
     saveSession,
   ]);
 

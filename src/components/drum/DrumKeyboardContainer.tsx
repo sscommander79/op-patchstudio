@@ -11,11 +11,8 @@ import type { MidiEvent } from '../../utils/midi';
 interface DrumKeyboardContainerProps {
   hidden?: boolean;
   onFileUpload?: (index: number, file: File) => void;
-  isOrganizeMode: boolean;
-  setIsOrganizeMode: (value: boolean) => void;
   selectedSampleIndex?: number | null;
   onSelectSample?: (index: number) => void;
-  onPlaySample?: (index: number) => void;
 }
 
 /**
@@ -24,13 +21,10 @@ interface DrumKeyboardContainerProps {
 export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
   onFileUpload,
   hidden = false,
-  isOrganizeMode,
-  setIsOrganizeMode,
   selectedSampleIndex,
   onSelectSample,
-  onPlaySample,
 }) => {
-  const { state } = useAppContext();
+  const { state, dispatch } = useAppContext();
   const [isTooltipVisible, setIsTooltipVisible] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const [selectedMidiChannel, setSelectedMidiChannel] = useState(() => {
@@ -47,11 +41,8 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
     }
   }, [selectedMidiChannel]);
 
-  // Pin state with cookie persistence
-  const [isDrumKeyboardPinned, setIsDrumKeyboardPinned] = useState(() => {
-    const saved = cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED);
-    return saved === 'true';
-  });
+  // The project owns the pin; the cookie only says how the next one starts.
+  const { isDrumKeyboardPinned } = state;
 
   // MIDI event handling
   const { onMidiEvent, state: midiState, refreshDevices } = useWebMidi();
@@ -80,7 +71,8 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
     }
   };
 
-  // Listen for MIDI note events and hide selector
+  // Listen for MIDI note events and hide selector. Listens again when a device comes or goes, because
+  // a listener only hears the devices that were there when it began.
   useEffect(() => {
     const handleMidiNote = (event: MidiEvent) => {
       if (event.type === 'noteon' && event.velocity > 0) {
@@ -91,7 +83,7 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
 
     const cleanup = onMidiEvent(handleMidiNote);
     return () => cleanup();
-  }, [onMidiEvent]);
+  }, [onMidiEvent, midiState.devices]);
 
   // Indices 24+ hold the unassigned review tray, which is not a pad.
   const loadedSamplesCount = state.drumSamples
@@ -99,7 +91,7 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
     .filter((sample) => sample && sample.isLoaded).length;
 
   const togglePin = () => {
-    setIsDrumKeyboardPinned((pinned) => !pinned);
+    dispatch({ type: 'TOGGLE_DRUM_KEYBOARD_PIN' });
   };
 
   // Save pin state to cookie
@@ -226,50 +218,6 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
         >
           {!isMobile && (
             <>
-              {/* A neutral count: the check icon appears only once something is loaded. */}
-              <div className="studio-drum-loaded-count" data-loaded-count={loadedSamplesCount}>
-                {loadedSamplesCount > 0 && (
-                  <i
-                    aria-hidden="true"
-                    className="fas fa-check-circle"
-                    style={{ fontSize: iconSize }}
-                  ></i>
-                )}
-                {loadedSamplesCount} / 24 loaded
-              </div>
-              <button
-                onClick={() => setIsOrganizeMode(!isOrganizeMode)}
-                style={{
-                  background: isOrganizeMode
-                    ? 'var(--studio-system-graphite)'
-                    : 'var(--color-bg-secondary)',
-                  border: '1px solid var(--color-border-medium)',
-                  cursor: 'pointer',
-                  padding: '0.25rem 0.5rem',
-                  borderRadius: '3px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem',
-                  fontSize: '0.875rem',
-                  color: isOrganizeMode
-                    ? 'var(--studio-system-panel)'
-                    : 'var(--color-text-primary)',
-                  transition: 'all 0.2s ease',
-                  fontFamily: '"Montserrat", "Arial", sans-serif',
-                  fontWeight: 500,
-                  minHeight: '32px',
-                }}
-                type="button"
-                title="Organize mode: load several samples at once by keyboard row"
-                aria-pressed={isOrganizeMode}
-              >
-                <i
-                  aria-hidden="true"
-                  className="fas fa-layer-group"
-                  style={{ fontSize: '0.75rem' }}
-                ></i>
-                <span>Organize</span>
-              </button>
               <button
                 onClick={() => {
                   setIsMidiSelectorVisible(!isMidiSelectorVisible);
@@ -366,211 +314,9 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
         selectedMidiChannel={selectedMidiChannel}
         midiState={midiState}
         onMidiEventExternal={onMidiEvent}
-        isOrganizeMode={isOrganizeMode}
         selectedSampleIndex={selectedSampleIndex}
         onSelectSample={onSelectSample}
-        onPlaySample={onPlaySample}
       />
-
-      {/* Organize Mode Drop Zones */}
-      {isOrganizeMode && !isMobile && (
-        <div
-          style={{
-            display: 'flex',
-            gap: '1rem',
-            padding: '1rem',
-            borderTop: '1px solid var(--color-border-light)',
-          }}
-        >
-          {/* Lower Row (White Keys) Drop Zone */}
-          <div
-            role="region"
-            aria-label="Drop zone for lower row samples (LO1-LO14)"
-            data-audio-import="drum"
-            data-drum-pads="0,2,4,6,7,9,11,12,14,16,18,19,21,23"
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              e.currentTarget.style.borderColor = 'var(--color-text-primary)';
-              e.currentTarget.style.backgroundColor = 'var(--color-bg-secondary)';
-            }}
-            onDragLeave={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              e.currentTarget.style.borderColor = 'var(--color-border-medium)';
-              e.currentTarget.style.backgroundColor = 'transparent';
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              e.currentTarget.style.borderColor = 'var(--color-border-medium)';
-              e.currentTarget.style.backgroundColor = 'transparent';
-
-              const files = Array.from(e.dataTransfer.files).filter(
-                (file) =>
-                  file.type.startsWith('audio/') || file.name.toLowerCase().endsWith('.wav'),
-              );
-
-              // White key indices for both octaves (A, S, D, F, G, H, J)
-              const whiteKeyIndices = [
-                0,
-                2,
-                4,
-                6,
-                7,
-                9,
-                11, // Octave 0
-                12,
-                14,
-                16,
-                18,
-                19,
-                21,
-                23, // Octave 1
-              ];
-
-              files.forEach((file, index) => {
-                if (index < whiteKeyIndices.length && onFileUpload) {
-                  onFileUpload(whiteKeyIndices[index], file);
-                }
-              });
-            }}
-            style={{
-              flex: 1,
-              border: '2px dashed var(--color-border-medium)',
-              borderRadius: '6px',
-              padding: '2rem',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.5rem',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-              minHeight: '120px',
-            }}
-          >
-            <i
-              aria-hidden="true"
-              className="fas fa-file-audio"
-              style={{ fontSize: '2rem', color: 'var(--color-text-secondary)' }}
-            ></i>
-            <div
-              style={{
-                fontSize: '1rem',
-                fontWeight: '600',
-                color: 'var(--color-text-primary)',
-                textTransform: 'uppercase',
-              }}
-            >
-              Drop lower row here
-            </div>
-            <div
-              style={{
-                fontSize: '0.75rem',
-                color: 'var(--color-text-secondary)',
-                textAlign: 'center',
-              }}
-            >
-              LO1–LO14 (bottom row keys)
-              <br />
-              Up to 14 files
-            </div>
-          </div>
-
-          {/* Upper Row (Black Keys) Drop Zone */}
-          <div
-            role="region"
-            aria-label="Drop zone for upper row samples (UP1-UP10)"
-            data-audio-import="drum"
-            data-drum-pads="1,3,5,8,10,13,15,17,20,22"
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              e.currentTarget.style.borderColor = 'var(--color-text-primary)';
-              e.currentTarget.style.backgroundColor = 'var(--color-bg-secondary)';
-            }}
-            onDragLeave={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              e.currentTarget.style.borderColor = 'var(--color-border-medium)';
-              e.currentTarget.style.backgroundColor = 'transparent';
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              e.currentTarget.style.borderColor = 'var(--color-border-medium)';
-              e.currentTarget.style.backgroundColor = 'transparent';
-
-              const files = Array.from(e.dataTransfer.files).filter(
-                (file) =>
-                  file.type.startsWith('audio/') || file.name.toLowerCase().endsWith('.wav'),
-              );
-
-              // Black key indices for both octaves (W, E, R, Y, U)
-              const blackKeyIndices = [
-                1,
-                3,
-                5,
-                8,
-                10, // Octave 0
-                13,
-                15,
-                17,
-                20,
-                22, // Octave 1
-              ];
-
-              files.forEach((file, index) => {
-                if (index < blackKeyIndices.length && onFileUpload) {
-                  onFileUpload(blackKeyIndices[index], file);
-                }
-              });
-            }}
-            style={{
-              flex: 1,
-              border: '2px dashed var(--color-border-medium)',
-              borderRadius: '6px',
-              padding: '2rem',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.5rem',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-              minHeight: '120px',
-            }}
-          >
-            <i
-              aria-hidden="true"
-              className="fas fa-file-audio"
-              style={{ fontSize: '2rem', color: 'var(--color-text-secondary)' }}
-            ></i>
-            <div
-              style={{
-                fontSize: '1rem',
-                fontWeight: '600',
-                color: 'var(--color-text-primary)',
-                textTransform: 'uppercase',
-              }}
-            >
-              Drop upper row here
-            </div>
-            <div
-              style={{
-                fontSize: '0.75rem',
-                color: 'var(--color-text-secondary)',
-                textAlign: 'center',
-              }}
-            >
-              UP1–UP10 (top row keys)
-              <br />
-              Up to 10 files
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

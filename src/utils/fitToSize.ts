@@ -124,6 +124,7 @@ export async function measureExportAudioBytes(
   state: AppState,
   instrument: Instrument,
   includeUnassigned = false,
+  signal?: AbortSignal,
 ): Promise<number> {
   const settings = settingsFor(state, instrument);
   const request = prepareDeviceExport(state, instrument, includeUnassigned);
@@ -136,6 +137,7 @@ export async function measureExportAudioBytes(
           request.bitDepth,
           request.channels,
           request.audioFormat,
+          signal,
         )
       : await generateMultisamplePatch(
           request.state,
@@ -145,12 +147,16 @@ export async function measureExportAudioBytes(
           request.channels,
           state.multisampleSettings.gain || 0,
           request.audioFormat,
+          signal,
         );
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  signal?.throwIfAborted();
   let bytes = 0;
-  for (const entry of Object.values(zip.files))
-    if (!entry.dir && /\.(wav|aif|aiff)$/i.test(entry.name))
-      bytes += (await entry.async('uint8array')).byteLength;
+  for (const entry of Object.values(zip.files)) {
+    if (entry.dir || !/\.(wav|aif|aiff)$/i.test(entry.name)) continue;
+    bytes += (await entry.async('uint8array')).byteLength;
+    signal?.throwIfAborted();
+  }
   return bytes;
 }
 
@@ -180,6 +186,7 @@ export async function findFitPlan(
       candidate,
       instrument,
       includeUnassigned,
+      options.signal,
     );
     options.signal?.throwIfAborted();
     if (bytes <= budget) {
@@ -210,24 +217,49 @@ export function fitSourceIsCurrent(state: AppState, result: FitResult): boolean 
   );
 }
 
-/** Synchronous source check immediately before dispatch; no intervening await. */
-export function fitAction(state: AppState, result: FitResult): AppAction | null {
+export type FitCommit = Extract<AppAction, { type: 'COMMIT_GUARDED_EDIT' }>;
+
+/**
+ * The plan as one guarded edit. The check here ties the measurement to the state the caller has;
+ * the reducer then checks that this state is still the project, which an edit can change unseen.
+ */
+export function fitAction(state: AppState, result: FitResult): FitCommit | null {
   if (result.status === 'cannot-fit') return null;
   if (!fitSourceIsCurrent(state, result))
     throw new Error('Samples or settings changed. Measure the fit again.');
   if (result.status === 'already-fits') return null;
   const { sampleRate, channels, bitDepth } = result.plan;
-  const payload: AppAction[] =
-    result.source.instrument === 'drum'
-      ? [
-          { type: 'SET_DRUM_SAMPLE_RATE', payload: sampleRate },
-          { type: 'SET_DRUM_CHANNELS', payload: channels },
-          { type: 'SET_DRUM_BIT_DEPTH', payload: bitDepth },
-        ]
-      : [
-          { type: 'SET_MULTISAMPLE_SAMPLE_RATE', payload: sampleRate },
-          { type: 'SET_MULTISAMPLE_CHANNELS', payload: channels },
-          { type: 'SET_MULTISAMPLE_BIT_DEPTH', payload: bitDepth },
-        ];
-  return { type: 'BATCH_EDIT', payload };
+  const drum = result.source.instrument === 'drum';
+  const edits: AppAction[] = drum
+    ? [
+        { type: 'SET_DRUM_SAMPLE_RATE', payload: sampleRate },
+        { type: 'SET_DRUM_CHANNELS', payload: channels },
+        { type: 'SET_DRUM_BIT_DEPTH', payload: bitDepth },
+      ]
+    : [
+        { type: 'SET_MULTISAMPLE_SAMPLE_RATE', payload: sampleRate },
+        { type: 'SET_MULTISAMPLE_CHANNELS', payload: channels },
+        { type: 'SET_MULTISAMPLE_BIT_DEPTH', payload: bitDepth },
+      ];
+  const { midiNoteMapping } = state;
+  return {
+    type: 'COMMIT_GUARDED_EDIT',
+    payload: {
+      operationId: crypto.randomUUID(),
+      expected: drum
+        ? {
+            midiNoteMapping,
+            drumSettings: state.drumSettings,
+            drumSamples: state.drumSamples,
+            importedDrumPreset: state.importedDrumPreset,
+          }
+        : {
+            midiNoteMapping,
+            multisampleSettings: state.multisampleSettings,
+            multisampleFiles: state.multisampleFiles,
+            importedMultisamplePreset: state.importedMultisamplePreset,
+          },
+      edits,
+    },
+  };
 }

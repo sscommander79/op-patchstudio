@@ -11,7 +11,7 @@ import {
 } from './nativeAudioDecoder';
 import { audioContextManager } from './audioContext';
 import { readWavMetadataFromArrayBuffer } from './audio';
-import { parseCommChunk, parseMarkChunk, parseInstChunk } from './aifParser';
+import { aiffLoop, parseCommChunk, parseMarkChunk, parseInstChunk } from './aifParser';
 
 // Audio format types
 export type AudioFormat = 'wav' | 'aif' | 'aiff' | 'mp3' | 'm4a' | 'ogg' | 'flac';
@@ -32,6 +32,8 @@ export interface AudioMetadata {
   loopStart: number;
   loopEnd: number;
   hasLoopData: boolean;
+  /** Whether the file says that it loops, with both ends of the loop really in it. */
+  bringsLoop?: boolean;
   // Format-specific metadata
   isFloat?: boolean; // Whether audio data is floating point (32-bit float, etc.)
   /** Verified source-container dimensions, when a dedicated parser provides them. */
@@ -58,21 +60,21 @@ async function parseAifMetadata(
   filename: string,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<AudioMetadata> {
   try {
-    // Create a copy of the ArrayBuffer early to avoid detachment issues
-    const bufferCopy = arrayBuffer.slice(0);
-    const dataView = new DataView(bufferCopy);
+    // The decoder below leaves these bytes to their owner, so they are read where they are.
+    const dataView = new DataView(arrayBuffer);
     const textDecoder = new TextDecoder('ascii');
 
     // Check FORM header (standard for AIF/AIFF files)
-    const form = textDecoder.decode(new Uint8Array(bufferCopy, 0, 4));
+    const form = textDecoder.decode(new Uint8Array(arrayBuffer, 0, 4));
     if (form !== 'FORM') {
       throw new Error('Invalid AIF file: missing FORM header');
     }
 
     // Check AIFF/AIFC format identifier (bytes 8-11)
-    const formatId = textDecoder.decode(new Uint8Array(bufferCopy, 8, 4));
+    const formatId = textDecoder.decode(new Uint8Array(arrayBuffer, 8, 4));
     if (formatId !== 'AIFF' && formatId !== 'AIFC') {
       throw new Error(
         `Invalid AIF file: expected AIFF or AIFC format identifier, got "${formatId}"`,
@@ -89,24 +91,22 @@ async function parseAifMetadata(
     let isFloat = false;
     let compressionType: string | undefined;
     let foundComm = false;
-    let loopStart: number | undefined;
-    let loopEnd: number | undefined;
     let rootNote: number | undefined;
     let ssndOffset = 0;
     let ssndSize = 0;
-    let foundLoopPoints = false;
+    let instOffset: number | undefined;
 
     // Marker table for loop points
     let markersList: Array<{ id: number; position: number; name: string }> = [];
 
     // Iterate through all chunks in the file
-    while (offset + 8 < bufferCopy.byteLength) {
-      const chunkId = textDecoder.decode(new Uint8Array(bufferCopy, offset, 4));
+    while (offset + 8 < arrayBuffer.byteLength) {
+      const chunkId = textDecoder.decode(new Uint8Array(arrayBuffer, offset, 4));
       const chunkSize = dataView.getUint32(offset + 4, false);
       const chunkDataOffset = offset + 8;
       if (
         (chunkId === 'COMM' || chunkId === 'SSND') &&
-        chunkDataOffset + chunkSize > bufferCopy.byteLength
+        chunkDataOffset + chunkSize > arrayBuffer.byteLength
       )
         throw new Error(`Truncated ${chunkId} chunk`);
 
@@ -114,7 +114,7 @@ async function parseAifMetadata(
       if (chunkId === 'COMM' && chunkSize >= 18) {
         const commChunk = parseCommChunk(
           dataView,
-          bufferCopy,
+          arrayBuffer,
           chunkDataOffset,
           chunkSize,
           formatId,
@@ -131,39 +131,13 @@ async function parseAifMetadata(
 
       // Parse MARK chunk for marker positions (used for loop points)
       if (chunkId === 'MARK') {
-        markersList = parseMarkChunk(dataView, bufferCopy, chunkDataOffset);
-        // Check for loop point markers by name (when no INST chunk is present)
-        for (const marker of markersList) {
-          const lowerName = marker.name.toLowerCase();
-          if (lowerName.includes('loop start') || lowerName.includes('start')) {
-            // Markers should be in sample frames - use position directly
-            loopStart = marker.position;
-            foundLoopPoints = true;
-          } else if (lowerName.includes('loop end') || lowerName.includes('end')) {
-            // Markers should be in sample frames - use position directly
-            loopEnd = marker.position;
-            foundLoopPoints = true;
-          }
-        }
+        markersList = parseMarkChunk(dataView, arrayBuffer, chunkDataOffset);
       }
 
-      // Parse INST chunk for root note and loop marker references
+      // Parse INST chunk for the root note. Its markers can come after it, so the loop has to wait.
       if (chunkId === 'INST') {
-        // Use the markersList from MARK chunk if available
-        const instChunk = parseInstChunk(dataView, chunkDataOffset, markersList || []);
-        // Get loop points from markers with validation
-        if (instChunk.loopStart !== undefined) {
-          loopStart = instChunk.loopStart;
-          foundLoopPoints = true;
-        }
-        if (instChunk.loopEnd !== undefined) {
-          loopEnd = instChunk.loopEnd;
-          foundLoopPoints = true;
-        }
-        // Calculate root note from base note and detune
-        if (instChunk.rootNote !== undefined) {
-          rootNote = instChunk.rootNote;
-        }
+        instOffset = chunkDataOffset;
+        rootNote = parseInstChunk(dataView, chunkDataOffset, []).rootNote ?? rootNote;
       }
 
       // Store SSND chunk info for audio data extraction
@@ -216,6 +190,9 @@ async function parseAifMetadata(
 
     // Loop points are now used directly without Logic Pro scaling corrections
 
+    const loop = aiffLoop(dataView, instOffset, markersList, numSampleFrames);
+    let { start: loopStart, end: loopEnd } = loop;
+    const foundLoopPoints = loopStart !== undefined || loopEnd !== undefined;
     // Validate and set loop points only if they were found in the file
     if (foundLoopPoints) {
       // Validate loop points are within audio duration
@@ -247,7 +224,7 @@ async function parseAifMetadata(
     const duration = numSampleFrames / sampleRate;
 
     const header = parseNativeAudioHeader(arrayBuffer);
-    const audioBuffer = await decodeAudioAtSourceRate(arrayBuffer, header, allowResampled);
+    const audioBuffer = await decodeAudioAtSourceRate(arrayBuffer, header, allowResampled, signal);
     // The file header is authoritative, including unusual valid rates.
     sampleRate = header.sampleRate;
 
@@ -282,11 +259,12 @@ async function parseAifMetadata(
       audioBuffer,
       decodedSampleRate: audioBuffer.sampleRate,
       resampled: wasResampledImport(audioBuffer),
-      fileSize: bufferCopy.byteLength,
+      fileSize: arrayBuffer.byteLength,
       midiNote,
       loopStart: loopStartSeconds,
       loopEnd: loopEndSeconds,
       hasLoopData: foundLoopPoints,
+      bringsLoop: loop.complete,
       isFloat,
       rootNote: finalRootNote,
       sourceSampleRate: sampleRate,
@@ -344,6 +322,7 @@ export async function readAudioMetadata(
   file: File,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<AudioMetadata> {
   try {
     const arrayBuffer = await file.arrayBuffer();
@@ -353,6 +332,7 @@ export async function readAudioMetadata(
       file.size,
       mapping,
       allowResampled,
+      signal,
     );
   } catch (error) {
     throw new Error(
@@ -369,6 +349,7 @@ export async function readAudioMetadataFromArrayBuffer(
   fileSize: number,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<AudioMetadata> {
   try {
     // Detect file format
@@ -382,6 +363,7 @@ export async function readAudioMetadataFromArrayBuffer(
           fileSize,
           mapping,
           allowResampled,
+          signal,
         );
         // Convert WavMetadata to AudioMetadata
         return {
@@ -398,6 +380,7 @@ export async function readAudioMetadataFromArrayBuffer(
           loopStart: wavMetadata.loopStart,
           loopEnd: wavMetadata.loopEnd,
           hasLoopData: wavMetadata.hasLoopData,
+          bringsLoop: wavMetadata.bringsLoop,
           isFloat: wavMetadata.isFloat,
           sourceSampleRate: wavMetadata.sampleRate,
           sourceChannels: wavMetadata.channels,
@@ -405,7 +388,7 @@ export async function readAudioMetadataFromArrayBuffer(
       }
       case 'aif':
       case 'aiff':
-        return await parseAifMetadata(arrayBuffer, filename, mapping, allowResampled);
+        return await parseAifMetadata(arrayBuffer, filename, mapping, allowResampled, signal);
       case 'mp3':
       case 'm4a':
       case 'ogg':

@@ -31,7 +31,7 @@ export function validateMultisampleZones(zones: readonly MultisampleZone[]) {
         reason: 'invalid-root',
         rootNote: zone.rootNote,
         indices: [index],
-        names: [zone.name ?? `Zone ${index + 1}`],
+        names: [zone.name ?? `Recording ${index + 1}`],
       });
       return;
     }
@@ -43,7 +43,7 @@ export function validateMultisampleZones(zones: readonly MultisampleZone[]) {
         reason: 'duplicate-root',
         rootNote,
         indices,
-        names: indices.map((index) => zones[index].name ?? `Zone ${index + 1}`),
+        names: indices.map((index) => zones[index].name ?? `Recording ${index + 1}`),
       });
   const ranges: ZoneRange[] = [];
   if (!conflicts.length) {
@@ -76,7 +76,7 @@ export function zoneConflictMessages(
   return validateMultisampleZones(zones).conflicts.map((conflict) =>
     conflict.reason === 'invalid-root'
       ? `Invalid root note for ${conflict.names.join(', ')}: ${String(conflict.rootNote)}. Edit the root to a whole MIDI value from 0 to 127 before exporting.`
-      : `Root-note conflict at ${noteLabel(conflict.rootNote)} (MIDI ${conflict.rootNote}): ${conflict.names.join(', ')}. Change a root, exclude a zone, or remove it before exporting.`,
+      : `Root-note conflict at ${noteLabel(conflict.rootNote)} (MIDI ${conflict.rootNote}): ${conflict.names.join(', ')}. Change a key, leave a recording out, or remove it before the download.`,
   );
 }
 export type RootResolution = 'replace' | 'nearest' | 'cancel';
@@ -86,6 +86,8 @@ export function assignMultisampleZone<T extends MultisampleZone>(
   zone: T,
   index?: number,
   resolution?: RootResolution,
+  /** What the question about Replace has named. Another one that has the key by now stays. */
+  replaces: readonly T[] = zones,
 ): T[] {
   if (resolution === 'cancel') return zones as T[];
   const others = zones.filter((_, i) => i !== index);
@@ -101,7 +103,10 @@ export function assignMultisampleZone<T extends MultisampleZone>(
   }
   const retained =
     conflict && resolution === 'replace'
-      ? others.filter((item) => item.included === false || item.rootNote !== zone.rootNote)
+      ? others.filter(
+          (item) =>
+            item.included === false || item.rootNote !== zone.rootNote || !replaces.includes(item),
+        )
       : others;
   return [...retained, zone];
 }
@@ -161,21 +166,127 @@ export function multisampleAuditionRanges(
 export function zoneConflictLabel(conflict: ZoneConflict): string {
   return conflict.reason === 'invalid-root' ? 'Invalid root note' : 'Root-note conflict';
 }
-/** Every occupant removed by reviewed replacement must still be the reviewed audio. */
-export function assertMultisampleOccupants<
-  T extends { file: File | null; audioBuffer: AudioBuffer | null },
->(
-  occupants: readonly T[],
-  expected: readonly { file: File | null; audioBuffer: AudioBuffer | null }[] | undefined,
-) {
+/**
+ * The one way to say that no zone can be added: while a recording is being replaced, before a new
+ * zone is tried, and when it was refused.
+ */
+export const fullInstrument = (zones: number) => {
+  const wayOut = 'Replace a recording, or remove one first.',
+    limit = `This instrument has ${zones} recordings and can have no more.`;
+  return {
+    replacing: `${limit} A recording can still be replaced.`,
+    notice: `${limit} ${wayOut}`,
+    refusal: `Nothing was added, because the instrument already had ${zones} recordings. ${wayOut}`,
+  };
+};
+interface ZoneAudio {
+  file: File | null;
+  audioBuffer: AudioBuffer | null;
+}
+/** The same recording. Editing a sound keeps these two objects; a new recording replaces them. */
+export const hasSameAudio = (a: ZoneAudio | undefined, b: ZoneAudio | undefined) =>
+  Boolean(a && b && a.file === b.file && a.audioBuffer === b.audioBuffer);
+
+type ChosenZone = MultisampleZone & ZoneAudio;
+/**
+ * The place of the selected zone after zones were replaced, sorted or put back: where it is now, or
+ * else where the sound is that took its place. The number alone would point at a neighbour.
+ */
+export function selectionAfter(
+  before: { selectedMultisample: number | null; multisampleFiles: readonly ChosenZone[] },
+  { multisampleFiles: after }: { multisampleFiles: readonly ChosenZone[] },
+): number | null {
+  const index = before.selectedMultisample,
+    selected = before.multisampleFiles[index ?? -1];
+  if (index === null || !selected) return index;
+  const itself = after.indexOf(selected);
+  if (itself >= 0) return itself;
+  if (hasSameAudio(after[index], selected)) return index;
+  const same = after.findIndex((zone) => hasSameAudio(zone, selected));
+  if (same >= 0) return same;
+  // Processing gives a zone new audio but not a new source, and it can do so to several at once.
+  const fromSource = (zones: readonly ChosenZone[]) =>
+    zones.flatMap((zone, place) => (selected.file && zone.file === selected.file ? [place] : []));
+  const [source, ...others] = fromSource(after);
+  if (source !== undefined && !others.length && fromSource(before.multisampleFiles).length === 1)
+    return source;
+  const successor = after.findIndex(
+    (zone) =>
+      zone.rootNote === selected.rootNote &&
+      (zone.included === false) === (selected.included === false) &&
+      !before.multisampleFiles.some((old) => hasSameAudio(old, zone)),
+  );
+  return successor >= 0 ? successor : index;
+}
+/**
+ * Where a zone that someone chose earlier is now, or why it cannot be replaced any more. It is
+ * known by itself or by its audio, never by its key or place, which other zones can have as well.
+ */
+export function locateChosenZone(
+  zones: readonly ChosenZone[],
+  chosen: ChosenZone,
+): { index: number } | { refusal: string } {
+  const itself = zones.indexOf(chosen);
+  if (itself >= 0) return { index: itself };
+  const matches =
+    chosen.file || chosen.audioBuffer
+      ? zones.flatMap((zone, index) => (hasSameAudio(zone, chosen) ? [index] : []))
+      : [];
+  return matches.length === 1
+    ? { index: matches[0] }
+    : {
+        refusal: `“${chosen.name}” can no longer be replaced: it was removed or changed after you chose it.`,
+      };
+}
+/** Tells what replacing a chosen zone does, naming that zone as it is now, or why it cannot. */
+export function chosenZoneText(
+  zones: readonly ChosenZone[],
+  chosen: ChosenZone,
+  noteLabel: (root: number) => string,
+  sentence: (zone: string) => string,
+): string {
+  const found = locateChosenZone(zones, chosen);
+  if ('refusal' in found) return found.refusal;
+  const zone = zones[found.index],
+    shared = zones.some((other) => other !== zone && other.rootNote === zone.rootNote);
+  return [
+    sentence(`“${zone.name}” at ${noteLabel(zone.rootNote)}`),
+    ...(zone.included === false ? ['It stays excluded from device export.'] : []),
+    ...(shared ? ['Other recordings on the same key are not changed.'] : []),
+  ].join(' ');
+}
+/**
+ * The place of a chosen zone, at the moment it is replaced. The replacement takes over its key and
+ * whether it is exported, so these must still be what was agreed to.
+ */
+export function chosenZoneIndex(zones: readonly ChosenZone[], chosen: ChosenZone): number {
+  const found = locateChosenZone(zones, chosen);
+  if ('refusal' in found) throw new Error(`${found.refusal} Nothing was added.`);
+  const zone = zones[found.index];
   if (
-    !expected ||
-    expected.length !== occupants.length ||
-    occupants.some(
-      (zone, index) =>
-        zone.file !== expected[index].file || zone.audioBuffer !== expected[index].audioBuffer,
-    )
+    zone.rootNote !== chosen.rootNote ||
+    (zone.included === false) !== (chosen.included === false)
   )
+    throw new Error(
+      `The key or export setting of “${chosen.name}” changed before it could be replaced. Nothing was added. Look at it, then add the sound again.`,
+    );
+  return found.index;
+}
+
+/** Whether the recordings on a key are exactly the ones that were there when it was reviewed. */
+export const areExpectedOccupants = (
+  occupants: readonly ZoneAudio[],
+  expected: readonly ZoneAudio[] | undefined,
+) =>
+  expected?.length === occupants.length &&
+  occupants.every((zone, index) => hasSameAudio(zone, expected[index]));
+
+/** Every occupant removed by reviewed replacement must still be the reviewed audio. */
+export function assertMultisampleOccupants(
+  occupants: readonly ZoneAudio[],
+  expected: readonly ZoneAudio[] | undefined,
+) {
+  if (!areExpectedOccupants(occupants, expected))
     throw new Error(
       'The multisample replacement target changed. Review every occupying recording again.',
     );

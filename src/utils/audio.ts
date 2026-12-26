@@ -5,19 +5,23 @@ import { decodeAudioAtSourceRate, parseNativeAudioHeader } from './nativeAudioDe
 import { parseWavHeader, type WavHeader } from './wavHeader';
 import { sanitiseAudioBuffer } from './audioBufferSanitisation';
 import { audioContextManager } from './audioContext';
-import { AUDIO_CONSTANTS } from './constants';
+import { AUDIO_CONSTANTS, NOTE_NAMES } from './constants';
+import { padFileLabel } from './drumLayout';
 import type { FilenameSeparator } from './constants';
 import { audioBufferToWav } from './wavExport';
 import { convertedFrameCount } from './exportPlanning';
-import { downmixStereoToMono } from './audioBufferConversion';
+import {
+  normalizeSampleAndLoop,
+  normalizeSecondRanges,
+  type FrameRange,
+  type NormalizedSampleAndLoop,
+} from './loopEditing';
+import { copyPcm, toAudioBuffer } from '../audio/processing/pcm';
+import { runPcmJob } from '../audio/processing/pcmWorkerClient';
 
 export { parseWavHeader } from './wavHeader';
 export { convertedFrameCount } from './exportPlanning';
 export { downmixStereoToMono } from './audioBufferConversion';
-
-// Constants preserved from legacy for compatibility
-const HEADER_LENGTH = 44;
-const PATCH_SIZE_LIMIT = 8 * 1024 * 1024; // 8mb limit for OP-XY
 
 // Audio processing constants
 // WAV format structures
@@ -27,6 +31,8 @@ interface SmplChunk {
   loopStart: number;
   loopEnd: number;
   hasLoopData: boolean;
+  /** Whether both ends of that loop are really in the file. */
+  bringsLoop?: boolean;
 }
 
 interface WavMetadata extends Omit<WavHeader, 'containerBitDepth'>, SmplChunk {
@@ -40,6 +46,7 @@ export async function readWavMetadata(
   file: File,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<WavMetadata> {
   try {
     const arrayBuffer = await file.arrayBuffer();
@@ -49,6 +56,7 @@ export async function readWavMetadata(
       file.size,
       mapping,
       allowResampled,
+      signal,
     );
   } catch (error) {
     throw new Error(
@@ -65,6 +73,7 @@ export async function readWavMetadataFromArrayBuffer(
   fileSize: number,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<WavMetadata> {
   try {
     // Parse all metadata before decodeAudioData, which may detach its input.
@@ -72,24 +81,25 @@ export async function readWavMetadataFromArrayBuffer(
 
     // Parse WAV header
     const header = parseWavHeader(dataView);
+    const native = parseNativeAudioHeader(arrayBuffer);
 
     const smplData = parseSmplChunk(
       dataView,
       header.sampleRate,
-      header.dataLength /
-        Math.max(1, header.channels * header.sampleRate * (header.containerBitDepth / 8)),
+      // The frames that the decoder makes. Of a compressed file it knows them only afterwards.
+      native.estimatedFrames
+        ? header.dataLength /
+            Math.max(1, header.channels * header.sampleRate * (header.containerBitDepth / 8))
+        : native.frames / header.sampleRate,
       filename,
       mapping,
     );
 
-    const audioBuffer = await decodeAudioAtSourceRate(
-      arrayBuffer,
-      parseNativeAudioHeader(arrayBuffer),
-      allowResampled,
-    );
+    const audioBuffer = await decodeAudioAtSourceRate(arrayBuffer, native, allowResampled, signal);
 
     // Calculate duration from decoded audio buffer
     const duration = audioBuffer.duration;
+    const { hasLoopData, loopStart, loopEnd } = smplData;
 
     return {
       format: header.format,
@@ -101,9 +111,15 @@ export async function readWavMetadataFromArrayBuffer(
       duration,
       audioBuffer,
       midiNote: smplData.midiNote,
-      loopStart: smplData.loopStart,
-      loopEnd: smplData.loopEnd,
-      hasLoopData: smplData.hasLoopData,
+      loopStart,
+      loopEnd,
+      hasLoopData,
+      // Only now it is known how many frames a compressed file really has.
+      bringsLoop: native.estimatedFrames
+        ? hasLoopData &&
+          loopStart < loopEnd &&
+          Math.round(loopEnd * audioBuffer.sampleRate) <= audioBuffer.length
+        : smplData.bringsLoop,
       fileSize,
     };
   } catch (error) {
@@ -129,6 +145,7 @@ function parseSmplChunk(
   let loopStart = duration * 0.1; // 10% into the sample
   let loopEnd = duration * 0.9; // 90% into the sample
   let hasLoopData = false;
+  let bringsLoop = false;
 
   // Search for SMPL chunk
   while (offset < dataView.byteLength - 8) {
@@ -143,17 +160,20 @@ function parseSmplChunk(
     if (chunkId === 'smpl') {
       // Parse SMPL chunk
       const smplOffset = offset + 8;
+      // Where the chunk or the file ends. What comes after it is something else.
+      const held = Math.min(chunkSize, dataView.byteLength - smplOffset);
 
       // MIDI unity note (offset 12) - according to WAV file specification
-      if (smplOffset + 12 < dataView.byteLength) {
+      if (held >= 12 + 4) {
         midiNote = dataView.getUint32(smplOffset + 12, true);
       }
 
       // Number of loops (offset 28)
-      if (smplOffset + 28 < dataView.byteLength) {
+      if (held >= 28 + 4) {
         const numLoops = dataView.getUint32(smplOffset + 28, true);
 
-        if (numLoops > 0 && smplOffset + 36 + 24 <= dataView.byteLength) {
+        // The chunk has to hold all of the loop.
+        if (numLoops > 0 && held >= 36 + 24) {
           // First loop descriptor starts at offset 36
           const loopOffset = smplOffset + 36;
           const loopStartFrames = dataView.getUint32(loopOffset + 8, true);
@@ -164,6 +184,9 @@ function parseSmplChunk(
           // RIFF smpl stores the final frame inclusively; app ranges are [start,end).
           loopEnd = (loopEndFrames + 1) / sampleRate;
           hasLoopData = true;
+          // One frame is a loop too, since the end is in it.
+          bringsLoop =
+            loopStartFrames <= loopEndFrames && loopEndFrames < Math.round(duration * sampleRate);
         }
       }
       break;
@@ -189,6 +212,7 @@ function parseSmplChunk(
     loopStart,
     loopEnd,
     hasLoopData,
+    bringsLoop,
   };
 }
 
@@ -204,6 +228,7 @@ export interface ConversionOptions {
   loopEnd?: number; // Sample position to trim at (if cutAtLoopEnd is true)
   applyLimiter?: boolean; // Apply limiter to prevent clipping
   sampleName?: string; // For logging purposes
+  signal?: AbortSignal;
 }
 
 /**
@@ -261,12 +286,12 @@ export function calculatePeakNormalizationGain(
       }
     }
   }
-  if (maxAmplitude === 0) {
-    return 1.0;
-  }
-  const targetAmplitude = Math.pow(10, targetLevelDB / 20);
-  const normalizeGain = targetAmplitude / maxAmplitude;
-  return normalizeGain;
+  return peakNormalizationGain(maxAmplitude, targetLevelDB);
+}
+
+/** Silence keeps its level. */
+function peakNormalizationGain(maxAmplitude: number, targetLevelDB: number): number {
+  return maxAmplitude === 0 ? 1.0 : Math.pow(10, targetLevelDB / 20) / maxAmplitude;
 }
 
 /**
@@ -324,6 +349,12 @@ export async function applyLimiter(
   return await offlineContext.startRendering();
 }
 
+/** Frames to keep when cutting just after the loop end, or undefined when nothing is cut. */
+function loopEndCutPoint(length: number, loopEnd: number): number | undefined {
+  const cutPoint = loopEnd + AUDIO_CONSTANTS.LOOP_END_PADDING;
+  return loopEnd <= 0 || cutPoint >= length ? undefined : cutPoint;
+}
+
 /**
  * Trim audio at loop end position
  * @param audioBuffer - The audio buffer to trim
@@ -334,17 +365,8 @@ export async function cutAudioAtLoopEnd(
   audioBuffer: AudioBuffer,
   loopEnd: number,
 ): Promise<AudioBuffer> {
-  // Validate loop end position
-  if (loopEnd <= 0 || loopEnd >= audioBuffer.length) {
-    return audioBuffer;
-  }
-
-  // Trim point is loopEnd + LOOP_END_PADDING samples (buffer for the loop end)
-  const cutPoint = loopEnd + AUDIO_CONSTANTS.LOOP_END_PADDING;
-
-  if (cutPoint >= audioBuffer.length) {
-    return audioBuffer;
-  }
+  const cutPoint = loopEndCutPoint(audioBuffer.length, loopEnd);
+  if (cutPoint === undefined) return audioBuffer;
 
   // Create a new audio buffer with the cut length
   const audioContext = await audioContextManager.getAudioContext();
@@ -378,18 +400,23 @@ export async function convertAudioFormat(
   const gain = options.gain || 0;
   const shouldApplyLimiter = options.applyLimiter !== undefined ? options.applyLimiter : false;
 
-  // Apply trim to loop end if enabled (do this first to get correct duration)
-  let processedBuffer = sanitiseAudioBuffer(audioBuffer);
-  if (options.cutAtLoopEnd && options.loopEnd) {
-    processedBuffer = await cutAudioAtLoopEnd(processedBuffer, options.loopEnd);
-  }
-
-  // Web Audio sums multiple connections into one input. Downmix explicitly so
-  // equal stereo channels retain their amplitude instead of doubling it, and
-  // so normalization measures the signal that will actually be exported.
-  if (targetChannels === 1 && processedBuffer.numberOfChannels === 2) {
-    processedBuffer = downmixStereoToMono(processedBuffer);
-  }
+  // Cut first so the duration is right, then mix down explicitly: Web Audio sums multiple
+  // connections into one input, which would double equal stereo channels. Normalization
+  // therefore measures the signal that will actually be exported.
+  const frames =
+    options.cutAtLoopEnd && options.loopEnd
+      ? loopEndCutPoint(audioBuffer.length, options.loopEnd)
+      : undefined;
+  const conditioned = await runPcmJob(
+    'condition',
+    () => ({
+      audio: copyPcm(audioBuffer),
+      options: { frames, mono: targetChannels === 1, measurePeak: normalize },
+    }),
+    options.signal,
+  );
+  options.signal?.throwIfAborted();
+  const processedBuffer = conditioned.audio ? toAudioBuffer(conditioned.audio) : audioBuffer;
 
   // Create offline context for conversion with correct duration
   const offlineContext = audioContextManager.createOfflineContext(
@@ -413,7 +440,7 @@ export async function convertAudioFormat(
 
   // Apply normalization if enabled
   if (normalize) {
-    gainValue *= calculatePeakNormalizationGain(processedBuffer, normalizeLevel);
+    gainValue *= peakNormalizationGain(conditioned.peak, normalizeLevel);
   }
 
   gainNode.gain.value = gainValue;
@@ -458,6 +485,7 @@ export async function convertAudioFormat(
   source.start(0);
 
   let result = await offlineContext.startRendering();
+  options.signal?.throwIfAborted();
 
   // Apply limiter if enabled
   if (shouldApplyLimiter) {
@@ -469,32 +497,6 @@ export async function convertAudioFormat(
   }
 
   return result;
-}
-
-// Calculate preset size with accurate conversion estimation
-export async function calculatePatchSize(
-  audioBuffers: AudioBuffer[],
-  options: ConversionOptions = {},
-): Promise<number> {
-  let totalSize = 0;
-
-  for (const buffer of audioBuffers) {
-    if (!buffer) continue;
-
-    const targetSampleRate = options.sampleRate || buffer.sampleRate;
-    const targetChannels = options.channels || buffer.numberOfChannels;
-    const targetBitDepth = options.bitDepth || 16;
-
-    // Calculate samples after conversion
-    const samples = convertedFrameCount(buffer.length, buffer.sampleRate, targetSampleRate);
-    const bytesPerSample = targetBitDepth === 12 ? 2 : Math.ceil(targetBitDepth / 8);
-
-    // WAV file size = header + (samples * channels * bytes per sample)
-    const fileSize = HEADER_LENGTH + samples * targetChannels * bytesPerSample;
-    totalSize += fileSize;
-  }
-
-  return totalSize;
 }
 
 // Find nearest zero crossing for clean sample trimming
@@ -540,6 +542,9 @@ export function findNearestZeroCrossing(
   return bestPosition;
 }
 
+/** How far from a marker a zero crossing is looked for, in frames. */
+const ZERO_CROSSING_REACH = 500;
+
 // Apply zero-crossing detection to sample markers
 export function applyZeroCrossingToMarkers(
   audioBuffer: AudioBuffer,
@@ -547,7 +552,7 @@ export function applyZeroCrossingToMarkers(
   outPoint: number,
   loopStart?: number,
   loopEnd?: number,
-  maxSearchDistance: number = 500,
+  maxSearchDistance: number = ZERO_CROSSING_REACH,
 ): {
   inPoint: number;
   outPoint: number;
@@ -654,6 +659,74 @@ export function applyZeroCrossingToMarkers(
   return result;
 }
 
+/**
+ * Moves the present markers of a sound to zero crossings near them. The sound only gets shorter,
+ * never empty, and the loop stays inside it. A marker of a trimmed sound that is on a crossing
+ * stays there, so that doing this again does not cut more.
+ */
+export function snapMarkersToZeroCrossings(
+  audioBuffer: AudioBuffer,
+  markers: { inPoint: number; outPoint: number; loopStart?: number; loopEnd?: number },
+): NormalizedSampleAndLoop {
+  const { length, sampleRate } = audioBuffer;
+  const data = audioBuffer.getChannelData(0);
+  const before = normalizeSecondRanges(
+    length,
+    sampleRate,
+    { start: markers.inPoint, end: markers.outPoint },
+    { start: markers.loopStart, end: markers.loopEnd },
+  );
+  const trimmed = before.sample.start > 0 || before.sample.end < length;
+  if (!trimmed) {
+    // As it has always been for a sound without a trim, unless its ends would meet.
+    const { loopStart, loopEnd } = markers;
+    const whole = applyZeroCrossingToMarkers(
+      audioBuffer,
+      0,
+      audioBuffer.duration,
+      loopStart,
+      loopEnd,
+    );
+    const toRange = (start: number, end: number): FrameRange => ({
+      start: Math.round(start * sampleRate),
+      end: Math.round(end * sampleRate),
+    });
+    const sample = toRange(whole.inPoint, whole.outPoint);
+    const loop = toRange(whole.loopStart ?? 0, whole.loopEnd ?? 0);
+    if (sample.end > sample.start)
+      return normalizeSampleAndLoop(length, sample, loop.end > loop.start ? loop : before.loop);
+  }
+  const snap = (
+    frame: number,
+    direction: 'forward' | 'backward' | 'both',
+    distance: number,
+    within?: FrameRange,
+  ) =>
+    trimmed && Math.abs(data[Math.min(frame, length - 1)]) < AUDIO_CONSTANTS.ZERO_CROSSING_THRESHOLD
+      ? frame
+      : findNearestZeroCrossing(
+          audioBuffer,
+          frame,
+          direction,
+          distance,
+          within && { min: within.start, max: within.end },
+        );
+  const snapSample = (distance: number): FrameRange => ({
+    start: snap(before.sample.start, 'forward', distance),
+    end: snap(before.sample.end, 'backward', distance),
+  });
+  // In a short sound each end keeps to its own half, or the two could meet.
+  const half = Math.floor((before.sample.end - before.sample.start - 1) / 2);
+  let sample = snapSample(trimmed ? Math.min(ZERO_CROSSING_REACH, half) : ZERO_CROSSING_REACH);
+  if (sample.end <= sample.start) sample = snapSample(Math.min(ZERO_CROSSING_REACH, half));
+  const within = trimmed ? sample : before.sample;
+  const loop = {
+    start: snap(before.loop.start, 'both', ZERO_CROSSING_REACH, within),
+    end: snap(before.loop.end, 'both', ZERO_CROSSING_REACH, within),
+  };
+  return normalizeSampleAndLoop(length, sample, loop.end > loop.start ? loop : before.loop);
+}
+
 // Enhanced resample audio with better quality
 export async function resampleAudio(file: File, targetSampleRate: number): Promise<Blob> {
   try {
@@ -713,9 +786,6 @@ export function parseFilename(filename: string, mapping: 'C3' | 'C4' = 'C3'): [s
   return [baseName, parseInt(noteOrNumber, 10)];
 }
 
-export const NOTE_OFFSET = [33, 35, 24, 26, 28, 29, 31];
-export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-
 export function midiNoteToString(value: number, mapping: 'C3' | 'C4' = 'C3'): string {
   if (value < 0 || value > 127) return '';
   const noteNumber = value % 12;
@@ -758,69 +828,12 @@ export function noteStringToMidiValue(note: string, mapping: 'C3' | 'C4' = 'C3')
   return (mapping === 'C3' ? (octave + 2) * 12 : (octave + 1) * 12) + semitone;
 }
 
-// Enhanced base template objects for OP-XY patches
-export const baseMultisampleJson = {
-  envelope: {
-    amp: { attack: 0, decay: 0, release: 32767, sustain: 32767 },
-    filter: { attack: 0, decay: 0, release: 0, sustain: 32767 },
-  },
-  fx: {
-    active: false,
-    params: [0, 0, 0, 0, 0, 0, 0, 0],
-    type: 'svf',
-  },
-  lfo: {
-    active: false,
-    params: [0, 0, 0, 0, 0, 0, 0, 0],
-    type: 'element',
-  },
-  octave: 0,
-  platform: 'OP-XY',
-  regions: [],
-  type: 'multisampler',
-  version: 4,
-};
-
-export const baseDrumJson = {
-  engine: {
-    bendrange: 8191,
-    highpass: 0,
-    modulation: {
-      aftertouch: { amount: 16383, target: 0 },
-    },
-    playmode: 'poly',
-    transpose: 0,
-    'velocity.sensitivity': 4915, // ~15% of 32767
-    volume: 26214, // ~80% of 32767
-    width: 0, // 0% stereo width
-  },
-  platform: 'OP-XY',
-  type: 'drum',
-  version: 4,
-};
-
 // Utility functions
 export function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 mb';
   if (bytes < 1024) return bytes + ' b';
   if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' kb';
   return (bytes / 1048576).toFixed(1) + ' mb';
-}
-
-export function isPatchSizeValid(sizeBytes: number): boolean {
-  return sizeBytes <= PATCH_SIZE_LIMIT;
-}
-
-export function getPatchSizeWarning(sizeBytes: number): string | null {
-  const percentage = (sizeBytes / PATCH_SIZE_LIMIT) * 100;
-
-  if (percentage >= 95) {
-    return 'Preset size too large - reduce sample rate, bit depth, or convert to mono';
-  } else if (percentage >= 75) {
-    return 'Approaching size limit - consider optimizing samples';
-  }
-
-  return null;
 }
 
 /**
@@ -853,37 +866,7 @@ export function generateFilename(
   const cleanPresetName = normalizedPresetName.replace(new RegExp(`[^${allowedChars}]`, 'g'), '');
 
   if (type === 'drum') {
-    // Short drum key labels by index (from DrumKeyboard.tsx)
-    // Updated to match current drum key mappings
-    const drumShortLabels = [
-      'KD1',
-      'KD2',
-      'SD1',
-      'SD2',
-      'RIM',
-      'CLP',
-      'TB',
-      'SH',
-      'CH',
-      'CL1',
-      'OH',
-      'CAB',
-      'LT1',
-      'RC',
-      'MT',
-      'CC',
-      'HT',
-      'COW',
-      'TRI',
-      'LT2',
-      'LC',
-      'WS',
-      'HC',
-      'GUI',
-    ];
-    const drumLabel = drumShortLabels[index] || `DRUM${index + 1}`;
-
-    return `${cleanPresetName}${separator}${drumLabel}.${extension}`;
+    return `${cleanPresetName}${separator}${padFileLabel(index)}.${extension}`;
   } else {
     // For multisample, use note names with proper MIDI mapping
     const noteString = midiNoteToString(index, mapping);

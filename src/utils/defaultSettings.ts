@@ -2,6 +2,7 @@ import { cookieUtils, COOKIE_KEYS } from './cookies';
 import { AUDIO_CONSTANTS } from './constants';
 import type { AppState } from '../context/AppContext';
 import type { ImportedPresetJson } from './jsonImport';
+import { filesDecideLoop } from './fileLoops';
 
 // Default settings that will be used when no custom defaults are saved
 export const defaultDrumSettings: AppState['drumSettings'] = {
@@ -11,7 +12,6 @@ export const defaultDrumSettings: AppState['drumSettings'] = {
   presetName: '',
   normalize: false,
   normalizeLevel: AUDIO_CONSTANTS.DRUM_NORMALIZATION_LEVEL, // Use constant for drum normalization level
-  autoZeroCrossing: false, // Disable automatic zero-crossing detection by default
   renameFiles: false,
   filenameSeparator: ' ',
   audioFormat: 'wav', // Default to WAV format
@@ -31,10 +31,10 @@ export const defaultMultisampleSettings: AppState['multisampleSettings'] = {
   presetName: '',
   normalize: false,
   normalizeLevel: AUDIO_CONSTANTS.MULTISAMPLE_NORMALIZATION_LEVEL, // Use constant for multisample normalization level
-  autoZeroCrossing: false, // Disable automatic zero-crossing detection by default
   cutAtLoopEnd: false,
   gain: 0,
-  loopEnabled: true,
+  loopEnabled: false,
+  loopSetBy: 'files',
   loopOnRelease: true,
   renameFiles: false,
   filenameSeparator: ' ',
@@ -63,6 +63,16 @@ export const defaultMultisampleSettings: AppState['multisampleSettings'] = {
   },
 };
 
+/**
+ * What fills the gaps of settings that were stored: looping was on before a new instrument started without
+ * it, and then nothing was said about who had set it.
+ */
+export const storedMultisampleBase = ((): AppState['multisampleSettings'] => {
+  const base = { ...defaultMultisampleSettings, loopEnabled: true };
+  delete base.loopSetBy;
+  return base;
+})();
+
 // Extended default settings that include imported preset data
 export interface ExtendedDrumDefaults {
   basicSettings: typeof defaultDrumSettings;
@@ -88,7 +98,6 @@ export function saveDrumSettingsAsDefault(
         presetName: settings.presetName,
         normalize: settings.normalize,
         normalizeLevel: settings.normalizeLevel,
-        autoZeroCrossing: settings.autoZeroCrossing, // Save the new setting
         renameFiles: settings.renameFiles,
         filenameSeparator: settings.filenameSeparator,
         audioFormat: settings.audioFormat,
@@ -131,10 +140,15 @@ export function saveMultisampleSettingsAsDefault(
         presetName: settings.presetName,
         normalize: settings.normalize,
         normalizeLevel: settings.normalizeLevel,
-        autoZeroCrossing: settings.autoZeroCrossing, // Save the new setting
         cutAtLoopEnd: settings.cutAtLoopEnd,
         gain: settings.gain,
-        loopEnabled: settings.loopEnabled,
+        // What the files of this instrument brought is no choice for the next one.
+        ...(filesDecideLoop(settings)
+          ? {
+              loopEnabled: defaultMultisampleSettings.loopEnabled,
+              loopSetBy: defaultMultisampleSettings.loopSetBy,
+            }
+          : { loopEnabled: settings.loopEnabled, loopSetBy: settings.loopSetBy }),
         loopOnRelease: settings.loopOnRelease,
         renameFiles: settings.renameFiles,
         filenameSeparator: settings.filenameSeparator,
@@ -207,7 +221,7 @@ export function loadMultisampleDefaultSettings(): typeof defaultMultisampleSetti
       // Handle both old format (just basic settings) and new format (with imported preset)
       if (parsed.basicSettings) {
         // New format with imported preset and advanced settings
-        const settings = { ...defaultMultisampleSettings, ...parsed.basicSettings };
+        const settings = { ...storedMultisampleBase, ...parsed.basicSettings };
 
         // Ensure all advanced settings are properly loaded
         settings.playmode = parsed.basicSettings.playmode || defaultMultisampleSettings.playmode;
@@ -261,7 +275,7 @@ export function loadMultisampleDefaultSettings(): typeof defaultMultisampleSetti
         return settings;
       } else {
         // Old format - just basic settings
-        const settings = { ...defaultMultisampleSettings, ...parsed };
+        const settings = { ...storedMultisampleBase, ...parsed };
         // Always reset preset name to empty string on page reload
         settings.presetName = '';
         return settings;
@@ -271,6 +285,31 @@ export function loadMultisampleDefaultSettings(): typeof defaultMultisampleSetti
     console.warn('Failed to load multisample default settings, using defaults:', error);
   }
   return defaultMultisampleSettings;
+}
+
+/** Whether settings are only what a new instrument has, by itself or as somebody keeps it as a standard. */
+export function isUntouchedInstrument(settings: AppState['multisampleSettings']): boolean {
+  const compared = (all: AppState['multisampleSettings']) => {
+    const { loopEnabled: _on, loopSetBy: _by, ...rest } = all;
+    return JSON.stringify(
+      Object.keys(defaultMultisampleSettings)
+        .filter((key): key is keyof typeof rest => key in rest)
+        .map((key) => {
+          // The level does nothing while normalising is off, and another one was standard in 2025.
+          if (key === 'normalizeLevel' && !rest.normalize) return null;
+          // Zero means "as in the original", which is also what a reset sets.
+          if (key === 'sampleRate' || key === 'bitDepth' || key === 'channels')
+            return rest[key] || defaultMultisampleSettings[key];
+          const value = rest[key];
+          return typeof value === 'object'
+            ? [value.attack, value.decay, value.sustain, value.release]
+            : value;
+        }),
+    );
+  };
+  return [defaultMultisampleSettings, loadMultisampleDefaultSettings()].some(
+    (standard) => compared(standard) === compared(settings),
+  );
 }
 
 // Load drum imported preset data
@@ -299,22 +338,4 @@ export function loadMultisampleImportedPreset(): ImportedPresetJson | null {
     console.warn('Failed to load multisample imported preset, using null:', error);
   }
   return null;
-}
-
-// Check if custom default settings exist
-export function hasCustomDrumDefaults(): boolean {
-  return cookieUtils.getCookie(COOKIE_KEYS.DRUM_DEFAULT_SETTINGS) !== null;
-}
-
-export function hasCustomMultisampleDefaults(): boolean {
-  return cookieUtils.getCookie(COOKIE_KEYS.MULTISAMPLE_DEFAULT_SETTINGS) !== null;
-}
-
-// Clear default settings
-export function clearDrumDefaults(): void {
-  cookieUtils.removeCookie(COOKIE_KEYS.DRUM_DEFAULT_SETTINGS);
-}
-
-export function clearMultisampleDefaults(): void {
-  cookieUtils.removeCookie(COOKIE_KEYS.MULTISAMPLE_DEFAULT_SETTINGS);
 }

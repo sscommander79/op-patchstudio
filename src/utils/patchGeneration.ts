@@ -14,14 +14,17 @@ import { exportAudioBuffer, getAudioFileExtension, type AudioFormat } from './au
 import { baseDrumJson } from '../components/drum/baseDrumJson';
 import { baseMultisampleJson } from '../components/multisample/baseMultisampleJson';
 import { internalToPercent, percentToInternal } from './valueConversions';
-import { mergeImportedDrumSettings, mergeImportedMultisampleSettings } from './jsonImport';
+import { mergeImportedSettings } from './jsonImport';
 import {
   allocateUniqueExportNames,
+  channelRefusals,
   planAudioConversion,
   validateArchiveReferences,
 } from './exportPlanning';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
-import { normalizeSecondRanges } from './loopEditing';
+import { drumPadClashes, exportedPad } from './drumPlaces';
+import { normalizeSecondRanges, type NormalizedSampleAndLoop } from './loopEditing';
+import { exportedRanges } from './loopRounding';
 
 interface IndexedDrumSample extends DrumSample {
   originalIndex: number;
@@ -108,6 +111,9 @@ interface ExportedAudio<T> {
   buffer: AudioBuffer;
   blob: Blob;
 }
+interface ExportedMultisampleAudio extends ExportedAudio<PlannedMultisampleSample> {
+  ranges: NormalizedSampleAndLoop;
+}
 
 function importedEngine(preset: unknown): Record<string, unknown> | undefined {
   if (!preset || typeof preset !== 'object' || Array.isArray(preset)) return undefined;
@@ -160,12 +166,21 @@ function requireUsableBuffer(sampleName: string, buffer: AudioBuffer): void {
   }
 }
 
+/** Asked before anything is encoded: an export with such a sound cannot succeed. */
+function requireExportableChannels(samples: readonly (DrumSample | MultisampleFile)[]): void {
+  const refusals = channelRefusals(samples);
+  if (refusals.length) throw new Error(refusals.join(' '));
+}
+
 function planDrumSamples(state: AppState, audioFormat: AudioFormat): PlannedDrumSample[] {
+  const clashes = drumPadClashes(state.drumSamples);
+  if (clashes.length) throw new Error(clashes.join(' '));
   const samples = state.drumSamples
     .map((sample, originalIndex) => ({ ...sample, originalIndex }))
     .filter((sample): sample is IndexedDrumSample & { file: File; audioBuffer: AudioBuffer } =>
       Boolean(sample.isLoaded && sample.file && sample.audioBuffer),
     );
+  requireExportableChannels(samples);
   const desiredNames = samples.map((sample) =>
     desiredOutputName(
       sample.file.name,
@@ -173,7 +188,7 @@ function planDrumSamples(state: AppState, audioFormat: AudioFormat): PlannedDrum
       state.drumSettings.presetName,
       state.drumSettings.filenameSeparator,
       'drum',
-      sample.assignedKey ?? sample.originalIndex,
+      exportedPad(sample, sample.originalIndex) ?? sample.originalIndex,
       state.midiNoteMapping,
       audioFormat,
     ),
@@ -201,6 +216,7 @@ function planMultisampleSamples(
     ...sources.get(range.index)!,
     originalIndex: range.index,
   }));
+  requireExportableChannels(samples);
   const desiredNames = samples.map((sample) =>
     desiredOutputName(
       sample.file.name,
@@ -286,6 +302,7 @@ async function exportDrumAudio(
   targetBitDepth: number | undefined,
   targetChannels: string | undefined,
   audioFormat: AudioFormat,
+  signal: AbortSignal | undefined,
 ): Promise<ExportedAudio<PlannedDrumSample>> {
   const { sample } = plan;
   const sourceBuffer = sample.audioBuffer!;
@@ -310,6 +327,7 @@ async function exportDrumAudio(
           normalize: state.drumSettings.normalize,
           normalizeLevel: state.drumSettings.normalizeLevel,
           sampleName: sample.name,
+          signal,
         })
       : sourceBuffer;
     requireUsableBuffer(sample.name, buffer);
@@ -317,10 +335,12 @@ async function exportDrumAudio(
       format: audioFormat,
       bitDepth: conversion.bitDepth,
       isFloat: audioFormat === 'aiff' && targetBitDepth === 32,
+      signal,
       rootNote: 60,
     });
     return { plan, buffer, blob };
   } catch (error) {
+    signal?.throwIfAborted();
     throw new Error(
       `Failed to convert sample ${sample.name} to audio file: ${error instanceof Error ? error.message : error}`,
       { cause: error },
@@ -335,7 +355,8 @@ async function exportMultisampleAudio(
   targetBitDepth: number | undefined,
   targetChannels: string | undefined,
   audioFormat: AudioFormat,
-): Promise<ExportedAudio<PlannedMultisampleSample>> {
+  signal: AbortSignal | undefined,
+): Promise<ExportedMultisampleAudio> {
   const { sample, sampleNote } = plan;
   const sourceBuffer = sample.audioBuffer!;
   const sourceRanges = normalizeSecondRanges(
@@ -369,29 +390,55 @@ async function exportMultisampleAudio(
           cutAtLoopEnd: state.multisampleSettings.cutAtLoopEnd,
           loopEnd: sourceRanges.loop.end,
           sampleName: sample.name,
+          signal,
         })
       : sourceBuffer;
     requireUsableBuffer(sample.name, buffer);
-    const outputRanges = normalizeSecondRanges(
-      buffer.length,
-      buffer.sampleRate,
-      { start: sample.inPoint, end: sample.outPoint },
-      { start: sample.loopStart, end: sample.loopEnd },
-    );
+    const points = { start: sample.inPoint, end: sample.outPoint },
+      loop = { start: sample.loopStart, end: sample.loopEnd };
+    // The audio that is cut at the loop end has nothing after it to choose the points by.
+    const ranges = state.multisampleSettings.cutAtLoopEnd
+      ? normalizeSecondRanges(buffer.length, buffer.sampleRate, points, loop)
+      : exportedRanges(sourceBuffer, buffer, points, loop);
     const blob = await exportAudioBuffer(buffer, {
       format: audioFormat,
       bitDepth: conversion.bitDepth,
       isFloat: audioFormat === 'aiff' && targetBitDepth === 32,
+      signal,
       rootNote: sampleNote,
-      loopStart: state.multisampleSettings.loopEnabled ? outputRanges.loop.start : undefined,
-      loopEnd: state.multisampleSettings.loopEnabled ? outputRanges.loop.end : undefined,
+      loopStart: state.multisampleSettings.loopEnabled ? ranges.loop.start : undefined,
+      loopEnd: state.multisampleSettings.loopEnabled ? ranges.loop.end : undefined,
     });
-    return { plan, buffer, blob };
+    return { plan, buffer, blob, ranges };
   } catch (error) {
+    signal?.throwIfAborted();
     throw new Error(
       `Failed to convert sample ${sample.name} to audio file: ${error instanceof Error ? error.message : error}`,
       { cause: error },
     );
+  }
+}
+
+/**
+ * Exports every sample under one signal of their own. The first failure is the one reported, and
+ * it stops the others: nobody can use their audio any more, and a retry must not wait for them.
+ */
+async function exportAll<Plan, Exported>(
+  plans: Plan[],
+  signal: AbortSignal | undefined,
+  exportOne: (plan: Plan, signal: AbortSignal) => Promise<Exported>,
+): Promise<Exported[]> {
+  signal?.throwIfAborted();
+  const shared = new AbortController();
+  const forward = () => shared.abort(signal?.reason);
+  signal?.addEventListener('abort', forward, { once: true });
+  try {
+    return await Promise.all(plans.map((plan) => exportOne(plan, shared.signal)));
+  } catch (error) {
+    shared.abort();
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', forward);
   }
 }
 
@@ -402,44 +449,39 @@ export async function generateDrumPatch(
   targetBitDepth?: number,
   targetChannels?: string,
   audioFormat: AudioFormat = 'wav',
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const zip = new JSZip();
   const patchJson: DrumJson = JSON.parse(JSON.stringify(baseDrumJson));
   patchJson.name = sanitizeName(patchName);
   patchJson.regions = [];
-  mergeImportedDrumSettings(patchJson, state.importedDrumPreset);
+  mergeImportedSettings(patchJson, state.importedDrumPreset);
   applyDrumSettings(patchJson, state);
   const plans = planDrumSamples(state, audioFormat);
-  const exported = await Promise.all(
-    plans.map((plan) =>
-      exportDrumAudio(plan, state, targetSampleRate, targetBitDepth, targetChannels, audioFormat),
+  const exported = await exportAll(plans, signal, (plan, shared) =>
+    exportDrumAudio(
+      plan,
+      state,
+      targetSampleRate,
+      targetBitDepth,
+      targetChannels,
+      audioFormat,
+      shared,
     ),
   );
   const assigned = exported
-    .filter(({ plan }) => {
-      const { sample } = plan;
-      return (
-        (sample.isAssigned &&
-          typeof sample.assignedKey === 'number' &&
-          sample.assignedKey >= 0 &&
-          sample.assignedKey < 24) ||
-        (sample.originalIndex < 24 && sample.isAssigned !== false)
-      );
+    .flatMap(({ plan, buffer }) => {
+      const pad = exportedPad(plan.sample, plan.sample.originalIndex);
+      return pad === undefined ? [] : [{ plan, buffer, pad }];
     })
-    .sort(
-      (left, right) =>
-        (left.plan.sample.assignedKey ?? left.plan.sample.originalIndex) -
-        (right.plan.sample.assignedKey ?? right.plan.sample.originalIndex),
-    )
-    .slice(0, 24);
-  patchJson.regions = assigned.map(({ plan, buffer }) => {
+    .sort((left, right) => left.pad - right.pad);
+  patchJson.regions = assigned.map(({ plan, buffer, pad }) => {
     const { sample, outputName } = plan;
-    const sampleKey = sample.assignedKey ?? sample.originalIndex;
     const marker = normalizeSecondRanges(buffer.length, buffer.sampleRate, {
       start: sample.inPoint,
       end: sample.outPoint,
     }).sample;
-    const midiNote = 53 + sampleKey;
+    const midiNote = 53 + pad;
     return {
       'fade.in': 0,
       'fade.out': 0,
@@ -458,6 +500,7 @@ export async function generateDrumPatch(
       'sample.end': marker.end,
     };
   });
+  signal?.throwIfAborted();
   const archiveNames = exported.map(({ plan }) => plan.outputName);
   validateArchiveReferences(patchJson.regions, archiveNames);
   for (const entry of exported) zip.file(entry.plan.outputName, entry.blob);
@@ -473,33 +516,27 @@ export async function generateMultisamplePatch(
   targetChannels?: string,
   multisampleGain: number = 0,
   audioFormat: AudioFormat = 'wav',
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const zip = new JSZip();
   const patchJson: MultisampleJson = JSON.parse(JSON.stringify(baseMultisampleJson));
   patchJson.name = sanitizeName(patchName);
   patchJson.regions = [];
-  mergeImportedMultisampleSettings(patchJson, state.importedMultisamplePreset);
+  mergeImportedSettings(patchJson, state.importedMultisamplePreset);
   applyMultisampleSettings(patchJson, state);
   const plans = planMultisampleSamples(state, audioFormat);
-  const exported = await Promise.all(
-    plans.map((plan) =>
-      exportMultisampleAudio(
-        plan,
-        state,
-        targetSampleRate,
-        targetBitDepth,
-        targetChannels,
-        audioFormat,
-      ),
+  const exported = await exportAll(plans, signal, (plan, shared) =>
+    exportMultisampleAudio(
+      plan,
+      state,
+      targetSampleRate,
+      targetBitDepth,
+      targetChannels,
+      audioFormat,
+      shared,
     ),
   );
-  patchJson.regions = exported.map(({ plan, buffer }) => {
-    const ranges = normalizeSecondRanges(
-      buffer.length,
-      buffer.sampleRate,
-      { start: plan.sample.inPoint, end: plan.sample.outPoint },
-      { start: plan.sample.loopStart, end: plan.sample.loopEnd },
-    );
+  patchJson.regions = exported.map(({ plan, buffer, ranges }) => {
     const crossfade = Math.max(
       0,
       Math.round((plan.sample.loopCrossfade?.fraction ?? 0) * buffer.length),
@@ -523,6 +560,7 @@ export async function generateMultisamplePatch(
     };
   });
 
+  signal?.throwIfAborted();
   const archiveNames = exported.map(({ plan }) => plan.outputName);
   validateArchiveReferences(patchJson.regions, archiveNames);
   for (const entry of exported) zip.file(entry.plan.outputName, entry.blob);

@@ -188,7 +188,7 @@ describe('float PCM conversion contract', () => {
         multisampleFiles: [sample],
       } as AppState;
       const warning =
-        'float: float audio will be converted to 24-bit PCM. Source samples before export processing: 3 sanitised, 2 clipped.';
+        '1 sound is 32-bit float and is changed to 24-bit. Too loud in places, which can distort: float (2 values). Broken values, which become silence: float (3 values).';
       for (let attempt = 0; attempt < 2; attempt++) {
         const preflight = buildDeviceExportPreflight(state, instrument);
         expect(preflight.warnings).toContain(warning);
@@ -219,7 +219,7 @@ describe('float PCM conversion contract', () => {
       state.drumSettings.bitDepth = 16;
       state.multisampleSettings.bitDepth = 16;
       expect(buildDeviceExportPreflight(state, instrument).warnings.join(' ')).toContain(
-        '16-bit PCM',
+        'float and is changed to 16-bit',
       );
     },
   );
@@ -267,7 +267,7 @@ it('imports extensible float32 through the public metadata reader and exports wa
     },
   } as AppState;
   expect(buildDeviceExportPreflight(state, 'drum').warnings.join(' ')).toContain(
-    'float audio will be converted to 24-bit PCM',
+    'float and is changed to 24-bit',
   );
   const zip = await JSZip.loadAsync(await generateDrumPatch(state, 'Extensible'));
   const member = Object.values(zip.files).find((file) => file.name.endsWith('.wav'))!;

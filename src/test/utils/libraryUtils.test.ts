@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   savePresetToLibrary,
-  resetAllSettings,
   restoreLibrarySamples,
   deserializeLibraryPreset,
   type LibraryPreset,
@@ -115,7 +114,6 @@ const mockAppState: Partial<AppState> = {
     presetName: 'Test Drum Kit',
     normalize: false,
     normalizeLevel: -6.0,
-    autoZeroCrossing: true,
     presetSettings: {
       playmode: 'poly',
       transpose: 0,
@@ -407,30 +405,6 @@ describe('LibraryUtils', () => {
       });
     });
   });
-
-  describe('resetAllSettings', () => {
-    it('should successfully reset drum settings', async () => {
-      const result = await resetAllSettings(mockAppState as AppState, 'drum');
-
-      expect(result.success).toBe(true);
-      expect(result.error).toBeUndefined();
-    });
-
-    it('should successfully reset multisample settings', async () => {
-      const result = await resetAllSettings(mockAppState as AppState, 'multisample');
-
-      expect(result.success).toBe(true);
-      expect(result.error).toBeUndefined();
-    });
-
-    it('should handle reset errors gracefully', async () => {
-      // Mock a scenario where reset fails
-      const result = await resetAllSettings(mockAppState as AppState, 'drum');
-
-      expect(result.success).toBe(true); // Currently always returns success
-      // This test documents the current behavior and can be updated when reset logic is implemented
-    });
-  });
 });
 
 // Test for drum sample index preservation
@@ -493,7 +467,6 @@ describe('Drum Sample Index Preservation', () => {
         presetName: 'Test Drum Kit',
         normalize: false,
         normalizeLevel: -6.0,
-        autoZeroCrossing: true,
         presetSettings: {
           playmode: 'poly',
           transpose: 0,
@@ -621,7 +594,6 @@ describe('Drum Sample Index Preservation', () => {
         presetName: 'Test Drum Kit',
         normalize: false,
         normalizeLevel: -6.0,
-        autoZeroCrossing: true,
         presetSettings: {
           playmode: 'poly',
           transpose: 0,
@@ -756,7 +728,6 @@ describe('Multisample Loop Points Preservation', () => {
         presetName: '',
         normalize: false,
         normalizeLevel: -6.0,
-        autoZeroCrossing: true,
         presetSettings: {
           playmode: 'poly' as const,
           transpose: 0,

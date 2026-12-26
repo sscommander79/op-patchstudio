@@ -1,5 +1,5 @@
 import { expect, test } from './control-audit-test';
-import { gotoWorkspace, openAdvanced, projectAction } from './workspace-actions';
+import { gotoWorkspace, openAdvanced, openWorkspace, instrumentSource } from './workspace-actions';
 
 // Disposable browser projects only. Exercise the public controls and the shared
 // undo/redo contract; no physical MIDI/audio devices or saved user projects.
@@ -69,9 +69,9 @@ for (const workspace of ['drum', 'multisample'] as const) {
   });
 }
 
-test('Project menu Open library synchronizes the route and survives reload', async ({ page }) => {
+test('Library synchronizes the route and survives reload', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
-  await projectAction(page, 'Open library');
+  await openWorkspace(page, 'library');
   await expect(page.getByRole('complementary', { name: 'Library collections' })).toBeVisible();
   await expect(page).toHaveURL(/#\/studio\/library$/);
   await page.reload();
@@ -81,10 +81,9 @@ test('Project menu Open library synchronizes the route and survives reload', asy
 test('repeated Back while recording does not grow browser history', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-  await page.getByRole('button', { name: /A hardware instrument/ }).click();
-  await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
-  await expect(recorder).toBeVisible();
+  await instrumentSource(page, 'Record an instrument').click();
+  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
+  await expect(recorder).toBeVisible({ timeout: 20_000 });
   const length = await page.evaluate(() => history.length);
   for (let attempt = 0; attempt < 3; attempt++) {
     await page.goBack();

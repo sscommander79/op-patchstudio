@@ -5,7 +5,7 @@ import { deserializeLibraryPreset } from './libraryUtils';
 import { buildDeviceExportPreflight, isMappedDrumSample } from './deviceExportPreflight';
 import { allocateUniqueExportNames } from './exportPlanning';
 import { generateDrumPatch, generateMultisamplePatch } from './patchGeneration';
-import { sanitizeName } from './audio';
+import { presetFolderStem } from './presetNames';
 
 export interface BatchExportProgress {
   completed: number;
@@ -29,19 +29,12 @@ export function libraryPresetFolderNames(
   presets: readonly Pick<LibraryPreset, 'name'>[],
 ): string[] {
   return allocateUniqueExportNames(
-    presets.map((preset) => {
-      let stem = sanitizeName(preset.name)
-        .trim()
-        .replace(/^[. ]+|[. ]+$/g, '')
-        .slice(0, 64)
-        .trim();
-      if (!stem || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = 'Preset';
-      return `${stem}.preset`;
-    }),
+    presets.map((preset) => `${presetFolderStem(preset.name)}.preset`),
   );
 }
 
-async function prepareSavedPreset(preset: LibraryPreset) {
+/** The decoded preset and what the export will say about it. Whoever keeps it keeps all its audio. */
+export async function prepareSavedPreset(preset: LibraryPreset) {
   const project = await deserializeLibraryPreset(preset);
   const drumSamples: AppState['drumSamples'] = [...initialState.drumSamples];
   for (const sample of project.drumSamples) {
@@ -71,15 +64,16 @@ export async function preflightSavedPreset(preset: LibraryPreset) {
   return { warnings: preflight.warnings, errors: preflight.errors };
 }
 
-export async function renderSavedPreset(preset: LibraryPreset): Promise<Blob> {
-  const prepared = await prepareSavedPreset(preset);
-  return renderPreparedPreset(preset, prepared);
-}
-
-async function renderPreparedPreset(
+/**
+ * Aborting `signal` drops the audio jobs, so they do not run ahead of the next export's.
+ * A preset that is already `prepared` is not decoded again.
+ */
+export async function renderSavedPreset(
   preset: LibraryPreset,
-  { state, instrument, preflight }: Awaited<ReturnType<typeof prepareSavedPreset>>,
+  signal?: AbortSignal,
+  prepared?: Awaited<ReturnType<typeof prepareSavedPreset>>,
 ): Promise<Blob> {
+  const { state, instrument, preflight } = prepared ?? (await prepareSavedPreset(preset));
   if (preflight.errors.length) throw new Error(`${preset.name}: ${preflight.errors.join(' ')}`);
   if (instrument === 'drum') {
     const exportState = {
@@ -98,6 +92,7 @@ async function renderPreparedPreset(
       settings.bitDepth || undefined,
       settings.channels === 1 ? 'mono' : 'keep',
       settings.audioFormat,
+      signal,
     );
   }
   const settings = state.multisampleSettings;
@@ -109,6 +104,7 @@ async function renderPreparedPreset(
     settings.channels === 1 ? 'mono' : 'keep',
     settings.gain || 0,
     settings.audioFormat,
+    signal,
   );
 }
 
@@ -143,7 +139,7 @@ export async function buildLibraryBatchArchive(
     options.onProgress?.({ completed: index, total: presets.length, name: preset.name });
     const rendered = await (options.renderPreset
       ? options.renderPreset(preset)
-      : renderSavedPreset(preset));
+      : renderSavedPreset(preset, options.signal));
     checked(options.signal);
     const inner = await JSZip.loadAsync(rendered);
     const entries = Object.values(inner.files).filter((entry) => !entry.dir);

@@ -112,20 +112,27 @@ export function validateStemSettings(settings: StemSettings) {
   ) {
     throw new Error('Choose one to eight unique tracks from 1 to 8.');
   }
-  const duration = stemDuration(settings);
+  const duration = stemDuration(settings),
+    fitsCapture = (seconds: number) =>
+      STEM_LIMITS.readinessMs +
+        settings.settleMs +
+        STEM_LIMITS.leadMs +
+        seconds * 1000 +
+        settings.latencyMs +
+        STEM_LIMITS.guardMs <=
+      STEM_LIMITS.captureSeconds * 1000;
   if (duration > STEM_LIMITS.outputSeconds) {
-    throw new Error('Music plus tail must be 16 seconds or less.');
-  }
-  const captureMs =
-    STEM_LIMITS.readinessMs +
-    settings.settleMs +
-    STEM_LIMITS.leadMs +
-    duration * 1000 +
-    settings.latencyMs +
-    STEM_LIMITS.guardMs;
-  if (captureMs / 1000 > STEM_LIMITS.captureSeconds) {
+    const { outputSeconds } = STEM_LIMITS,
+      music = stemDuration({ ...settings, tailSeconds: 0 }),
+      tailHelps = music <= outputSeconds && fitsCapture(music);
     throw new Error(
-      'These settings do not fit within the recorder’s 20 second capture limit. Reduce bars, tail, latency, or settling time.',
+      `Music plus tail must be ${outputSeconds} seconds or less. Use fewer bars${tailHelps ? ', or a shorter tail under Advanced' : ''}.`,
+    );
+  }
+  if (!fitsCapture(duration)) {
+    // Music and tail fit here, so more than a second of settling is always part of it.
+    throw new Error(
+      'These settings do not fit within the recorder’s 20 second capture limit. Use fewer bars, or a shorter settling time under Advanced.',
     );
   }
   return duration;
@@ -302,7 +309,7 @@ export class StemCaptureEngine {
       if (!channels) throw new Error('The recorder did not report the actual input channel count.');
       if (sampleRate !== clock.sampleRate)
         throw new Error('The input sample rate changed before recording.');
-      this.checkActualCapacity(run, remainingTracks, duration, sampleRate, channels);
+      this.checkActualCapacity(run, remainingTracks, settings, sampleRate, channels);
       this.assertOwned(run);
       if (!this.deps.midi.isConnected()) throw new Error('The selected MIDI output disconnected.');
 
@@ -339,7 +346,7 @@ export class StemCaptureEngine {
       await this.waitUntil(run, guardedEndAt, failure);
       if (this.now() > guardedEndAt + STEM_LIMITS.guardMs) {
         throw new Error(
-          'Browser timing stalled during recording. The take was discarded; retry with fewer competing apps.',
+          'Browser timing stalled during recording. The recording was discarded; retry with fewer competing apps.',
         );
       }
       await this.raceWithRun(run, capture.stop(), failure);
@@ -367,11 +374,11 @@ export class StemCaptureEngine {
       const offset = absoluteStart - take.sourceStartFrame;
       if (offset < 0 || absoluteEnd > take.sourceEndFrame || offset + frames > take.frames) {
         throw new Error(
-          'The capture did not cover the exact requested musical interval. The take was discarded; retry.',
+          'The capture did not cover the exact requested musical interval. The recording was discarded; retry.',
         );
       }
 
-      this.checkActualCapacity(run, remainingTracks, duration, take.sampleRate, take.channels);
+      this.checkActualCapacity(run, remainingTracks, settings, take.sampleRate, take.channels);
       const allocate =
         this.deps.allocate ??
         ((channelCount, length, rate) =>
@@ -427,7 +434,7 @@ export class StemCaptureEngine {
   private checkActualCapacity(
     run: OwnedRun,
     remainingTracks: number[],
-    duration: number,
+    settings: StemSettings,
     sampleRate: number,
     channels: number,
   ) {
@@ -443,23 +450,46 @@ export class StemCaptureEngine {
         'The actual audio input format is unsupported. Choose a mono or stereo 8–96 kHz input.',
       );
     }
+    this.checkTrackCount(remainingTracks, run.retry);
     const usage = this.deps.retainedUsage?.() ?? { count: 0, bytes: 0 };
-    const union = usage.tracks ? new Set([...usage.tracks, ...remainingTracks]) : undefined;
-    const count = union?.size ?? usage.count + (run.retry ? 0 : remainingTracks.length);
-    const outputBytes = Math.ceil(duration * sampleRate) * channels * 4;
-    const captureBytes = Math.ceil(STEM_LIMITS.captureSeconds * sampleRate) * channels * 4;
+    const count = remainingTracks.length;
     // A replacement's old take stays retained until the replacement succeeds.
-    const peakBytes = usage.bytes + captureBytes + outputBytes * remainingTracks.length;
-    if (
-      count > STEM_LIMITS.tracks ||
-      !Number.isSafeInteger(peakBytes) ||
-      peakBytes > STEM_LIMITS.pcmBytes ||
-      peakBytes > RECORDING_LIMITS.ownedBytes
-    ) {
-      throw new Error(
-        'The reviewed recordings and actual input format exceed the 8-track or 64 MiB recording limit.',
+    const fits = (
+      part: Partial<StemSettings>,
+      { tracks = count, rate = sampleRate, width = channels, used = usage.bytes } = {},
+    ) => {
+      const bytesOf = (seconds: number) => Math.ceil(seconds * rate) * width * 4;
+      const peakBytes =
+        used +
+        bytesOf(STEM_LIMITS.captureSeconds) +
+        bytesOf(stemDuration({ ...settings, ...part })) * tracks;
+      return (
+        Number.isSafeInteger(peakBytes) &&
+        peakBytes <= Math.min(STEM_LIMITS.pcmBytes, RECORDING_LIMITS.ownedBytes)
       );
-    }
+    };
+    if (fits({})) return;
+    // Only what is enough by itself is advised.
+    const here = [
+      fits({ bars: 1 }) && 'fewer bars',
+      fits({ tailSeconds: 0 }) && 'a shorter tail under Advanced',
+      fits({}, { tracks: 1 }) && 'fewer tracks at a time',
+    ].filter(Boolean);
+    const emptyReview = 'download what is in Review, then close this window and open it again',
+      rate = [48_000, 44_100, 32_000].find(
+        (lower) => lower < sampleRate && fits({}, { rate: lower }),
+      ),
+      elsewhere = [
+        fits({}, { used: 0 }) && emptyReview,
+        rate && `use an input at ${rate / 1000} kHz or lower`,
+        fits({}, { width: 1 }) && 'use an input in mono',
+      ].filter(Boolean);
+    const advice = here.length
+      ? `use ${here.join(', or ')}`
+      : elsewhere.join(', or ') || `${emptyReview}. Then choose fewer tracks at a time`;
+    throw new Error(
+      `These recordings do not fit in the 64 MiB that this window can hold. ${advice[0].toUpperCase()}${advice.slice(1)}.`,
+    );
   }
 
   private reportError(run: OwnedRun, message: string) {

@@ -1,9 +1,12 @@
 import { IconButton } from '../common/IconButton';
 import type { PresetSummary } from '../../utils/indexedDB';
 import { hasLibraryPreview } from './useLibraryPreview';
+import { presetDetail, reportLabel } from './exportQueue';
 
 interface LibraryTableContentProps {
   presets: PresetSummary[];
+  /** Every saved preset, to tell same-named ones apart across pages and filters. */
+  allPresets?: PresetSummary[];
   selectedPresets: Set<string>;
   onToggleSelection: (presetId: string) => void;
   onSelectAll: () => void;
@@ -21,21 +24,20 @@ interface LibraryTableContentProps {
   onMoveInCollection?: (preset: PresetSummary, direction: -1 | 1) => void;
   sortBy: 'name' | 'date' | 'type' | 'collection';
   sortOrder: 'asc' | 'desc';
-  onSort: (column: 'name' | 'date' | 'type') => void;
   isMobile: boolean;
   formatDate: (timestamp: number) => string;
 }
 
-const typeLabel = (preset: PresetSummary) => (preset.type === 'drum' ? 'Drum' : 'Multisample');
 const sampleLabel = (preset: PresetSummary) =>
   preset.sampleCount === undefined
     ? 'No samples'
     : `${preset.sampleCount} ${preset.sampleCount === 1 ? 'sample' : 'samples'}`;
-const favoriteLabel = (preset: PresetSummary) =>
-  preset.isFavorite ? `Remove ${preset.name} from favorites` : `Add ${preset.name} to favorites`;
+const favoriteLabel = (preset: PresetSummary, label: string) =>
+  preset.isFavorite ? `Remove ${label} from favorites` : `Add ${label} to favorites`;
 
 export function LibraryTableContent({
   presets,
+  allPresets = presets,
   selectedPresets,
   onToggleSelection,
   onSelectAll,
@@ -53,10 +55,12 @@ export function LibraryTableContent({
   onMoveInCollection,
   sortBy,
   sortOrder,
-  onSort,
   isMobile,
   formatDate,
 }: LibraryTableContentProps) {
+  // A unique name is used as it is. The detail is only the type unless name and type repeat.
+  const label = (preset: PresetSummary) => reportLabel({ kind: 'preset', preset }, allPresets);
+  const typeDetail = (preset: PresetSummary) => presetDetail(preset, allPresets);
   if (isMobile) {
     return (
       <>
@@ -106,13 +110,13 @@ export function LibraryTableContent({
                     aria-hidden="true"
                     className={`fas fa-${preset.type === 'drum' ? 'drum' : 'keyboard'}`}
                   ></i>
-                  {typeLabel(preset)}
+                  {typeDetail(preset)}
                 </div>
               </div>
               <IconButton
                 icon={preset.isFavorite ? 'fas fa-star' : 'far fa-star'}
                 onClick={() => onToggleFavorite(preset)}
-                title={favoriteLabel(preset)}
+                title={favoriteLabel(preset, label(preset))}
                 color={
                   preset.isFavorite ? 'var(--color-text-primary)' : 'var(--color-text-secondary)'
                 }
@@ -161,7 +165,7 @@ export function LibraryTableContent({
             <label className="studio-library-select">
               <input
                 type="checkbox"
-                aria-label={`Select ${preset.name}`}
+                aria-label={`Select ${label(preset)}`}
                 checked={selectedPresets.has(preset.id)}
                 onChange={() => onToggleSelection(preset.id)}
               />{' '}
@@ -171,7 +175,7 @@ export function LibraryTableContent({
               <button
                 type="button"
                 onClick={() => onLoadPreset(preset)}
-                aria-label={`Load ${preset.name}`}
+                aria-label={`Load ${label(preset)}`}
                 style={{
                   fontSize: '0.9rem',
                   padding: '0.75rem 1rem',
@@ -192,7 +196,7 @@ export function LibraryTableContent({
               <button
                 type="button"
                 onClick={() => onDownloadPreset(preset)}
-                aria-label={`Download ${preset.name}`}
+                aria-label={`Download ${label(preset)}`}
                 style={{
                   fontSize: '0.9rem',
                   padding: '0.75rem 1rem',
@@ -219,8 +223,8 @@ export function LibraryTableContent({
                 disabled={!hasLibraryPreview(preset) && previewingId !== preset.id}
                 aria-label={
                   previewingId === preset.id
-                    ? `Stop preview of ${preset.name}`
-                    : `Preview first sample of ${preset.name}`
+                    ? `Stop preview of ${label(preset)}`
+                    : `Preview first sample of ${label(preset)}`
                 }
               >
                 {previewingId === preset.id ? 'Stop' : 'Preview'}
@@ -230,14 +234,14 @@ export function LibraryTableContent({
                 className="studio-button-secondary"
                 style={{ minWidth: 0, minHeight: 44, width: '100%' }}
                 onClick={() => onEditMetadata(preset)}
-                aria-label={`Edit details for ${preset.name}`}
+                aria-label={`Edit details for ${label(preset)}`}
               >
                 Details
               </button>
               <IconButton
                 icon="fas fa-trash"
                 onClick={() => onDeletePreset(preset)}
-                title={`Delete ${preset.name}`}
+                title={`Delete ${label(preset)}`}
                 color="var(--color-text-secondary)"
               />
             </div>
@@ -246,7 +250,7 @@ export function LibraryTableContent({
                 <button
                   type="button"
                   className="studio-button-secondary"
-                  aria-label={`Move ${preset.name} up`}
+                  aria-label={`Move ${label(preset)} up`}
                   disabled={collectionIds.indexOf(preset.id) <= 0}
                   onClick={() => onMoveInCollection?.(preset, -1)}
                 >
@@ -255,7 +259,7 @@ export function LibraryTableContent({
                 <button
                   type="button"
                   className="studio-button-secondary"
-                  aria-label={`Move ${preset.name} down`}
+                  aria-label={`Move ${label(preset)} down`}
                   disabled={collectionIds.indexOf(preset.id) >= collectionIds.length - 1}
                   onClick={() => onMoveInCollection?.(preset, 1)}
                 >
@@ -264,7 +268,7 @@ export function LibraryTableContent({
                 <button
                   type="button"
                   className="studio-button-secondary"
-                  aria-label={`Remove ${preset.name} from collection`}
+                  aria-label={`Remove ${label(preset)} from collection`}
                   onClick={() => onRemoveFromCollection?.(preset)}
                 >
                   Remove
@@ -337,38 +341,7 @@ export function LibraryTableContent({
               }
               scope="col"
             >
-              {/* A real button keeps the column sort reachable from the keyboard. */}
-              <button
-                type="button"
-                onClick={() => onSort('name')}
-                title="Sort by name"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  minHeight: 44,
-                  padding: 0,
-                  border: 0,
-                  background: 'transparent',
-                  color: 'inherit',
-                  font: 'inherit',
-                  cursor: 'pointer',
-                }}
-              >
-                <span>Name</span>
-                {sortBy === 'name' ? (
-                  <i
-                    aria-hidden="true"
-                    className={`fas fa-sort-${sortOrder === 'asc' ? 'up' : 'down'}`}
-                  ></i>
-                ) : (
-                  <i
-                    aria-hidden="true"
-                    className="fas fa-sort"
-                    style={{ color: 'var(--color-text-secondary)' }}
-                  ></i>
-                )}
-              </button>
+              Name
             </th>
             <th
               style={{
@@ -406,7 +379,7 @@ export function LibraryTableContent({
                 <label className="studio-library-checkbox">
                   <input
                     type="checkbox"
-                    aria-label={`Select ${preset.name}`}
+                    aria-label={`Select ${label(preset)}`}
                     checked={selectedPresets.has(preset.id)}
                     onChange={() => onToggleSelection(preset.id)}
                     style={{
@@ -440,7 +413,7 @@ export function LibraryTableContent({
                   {preset.name}
                 </div>
                 <div className="studio-library-row-meta">
-                  {typeLabel(preset)} · {sampleLabel(preset)} · {formatDate(preset.updatedAt)}
+                  {typeDetail(preset)} · {sampleLabel(preset)} · {formatDate(preset.updatedAt)}
                 </div>
                 {preset.description && (
                   <div
@@ -476,7 +449,7 @@ export function LibraryTableContent({
                   <button
                     type="button"
                     className="studio-button-primary"
-                    aria-label={`Load ${preset.name}`}
+                    aria-label={`Load ${label(preset)}`}
                     onClick={() => onLoadPreset(preset)}
                   >
                     Load
@@ -484,7 +457,7 @@ export function LibraryTableContent({
                   <button
                     type="button"
                     className="studio-button-secondary"
-                    aria-label={`Download ${preset.name}`}
+                    aria-label={`Download ${label(preset)}`}
                     onClick={() => onDownloadPreset(preset)}
                   >
                     Download
@@ -492,7 +465,7 @@ export function LibraryTableContent({
                   <IconButton
                     icon={preset.isFavorite ? 'fas fa-star' : 'far fa-star'}
                     onClick={() => onToggleFavorite(preset)}
-                    title={favoriteLabel(preset)}
+                    title={favoriteLabel(preset, label(preset))}
                     color={
                       preset.isFavorite
                         ? 'var(--color-text-primary)'
@@ -506,20 +479,20 @@ export function LibraryTableContent({
                     }
                     title={
                       previewingId === preset.id
-                        ? `Stop preview of ${preset.name}`
-                        : `Preview first sample of ${preset.name}`
+                        ? `Stop preview of ${label(preset)}`
+                        : `Preview first sample of ${label(preset)}`
                     }
                     disabled={!hasLibraryPreview(preset) && previewingId !== preset.id}
                   />
                   <IconButton
                     icon="fas fa-tags"
                     onClick={() => onEditMetadata(preset)}
-                    title={`Edit details for ${preset.name}`}
+                    title={`Edit details for ${label(preset)}`}
                   />
                   <IconButton
                     icon="fas fa-trash"
                     onClick={() => onDeletePreset(preset)}
-                    title={`Delete ${preset.name}`}
+                    title={`Delete ${label(preset)}`}
                     color="var(--color-text-secondary)"
                   />
                   {collectionIds && (
@@ -527,7 +500,7 @@ export function LibraryTableContent({
                       <button
                         type="button"
                         className="studio-icon-button"
-                        aria-label={`Move ${preset.name} up`}
+                        aria-label={`Move ${label(preset)} up`}
                         title="Move up in collection"
                         disabled={collectionIds.indexOf(preset.id) <= 0}
                         onClick={() => onMoveInCollection?.(preset, -1)}
@@ -537,7 +510,7 @@ export function LibraryTableContent({
                       <button
                         type="button"
                         className="studio-icon-button"
-                        aria-label={`Move ${preset.name} down`}
+                        aria-label={`Move ${label(preset)} down`}
                         title="Move down in collection"
                         disabled={collectionIds.indexOf(preset.id) >= collectionIds.length - 1}
                         onClick={() => onMoveInCollection?.(preset, 1)}
@@ -547,7 +520,7 @@ export function LibraryTableContent({
                       <button
                         type="button"
                         className="studio-icon-button"
-                        aria-label={`Remove ${preset.name} from collection`}
+                        aria-label={`Remove ${label(preset)} from collection`}
                         title="Remove from collection"
                         onClick={() => onRemoveFromCollection?.(preset)}
                       >

@@ -1,16 +1,17 @@
 import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
-import { applyAudioImport, importKeyPicker } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport, importKeyPicker } from './import-helpers';
 import {
+  drumAdvanced,
   expectDrumLoaded,
   expectMultisampleLoaded,
   gotoWorkspace,
   openWorkspace,
-  projectAction,
+  saveToLibrary,
 } from './workspace-actions';
 
 // Remaining surface gallery. Covers surfaces the exhaustive gallery only touches in passing: every Help
-// topic, each multisampling guide disclosure, an import review for a file with no known pitch, the
+// topic, the closed line of the instrument, an import review for a file with no known pitch, the
 // library's empty states and their recovery actions, and the install promotion.
 // Screenshots are evidence only; passing assertions are not visual approval.
 //
@@ -172,7 +173,7 @@ async function clearTransientOverlays(page: Page) {
   if (await page.locator('[role="dialog"]').count()) return;
   for (const control of [
     page.getByRole('button', { name: /^Dismiss .+ notification$/ }),
-    page.getByRole('button', { name: /^(Later|Got it)$/ }),
+    page.getByRole('button', { name: 'Later', exact: true }),
     page.getByRole('button', { name: 'Dismiss', exact: true }),
   ])
     for (const item of await control.all()) if (await item.isVisible()) await item.click();
@@ -230,10 +231,11 @@ const instrumentName = (page: Page) =>
 
 // Titles and one sentence of each body, copied from the topics list in StudioShell.tsx.
 const helpTopics = [
-  { title: 'Choose a task', says: 'Choose a source to get the right steps' },
+  { title: 'Choose a task', says: 'Overview has three ways to start.' },
+  { title: 'Playable instruments', says: 'One recording is enough for the whole keyboard.' },
   {
     title: 'Audio files and recorded notes',
-    says: 'Confirm the original note for each file before adding it.',
+    says: 'A file whose note is clear gets its key by itself. Choose Change to correct one.',
   },
   {
     title: 'Holding a sound with a loop',
@@ -246,22 +248,25 @@ const helpTopics = [
   { title: 'Software synth connections', says: 'The browser does not host the plugin.' },
   {
     title: 'Recording and review',
-    says: 'Captured takes stay in review until you add them to the project.',
+    says: 'What was recorded stays in the window until you add it.',
   },
-  { title: 'Library', says: 'The library is stored in this browser.' },
-  { title: 'Back up or transfer', says: 'Full-library backup and restore is not available yet.' },
+  {
+    title: 'Library',
+    says: 'The library is stored in this browser. Once the browser has stored the studio files, the studio also opens without a connection; hosted pages such as the feedback form still need one.',
+  },
+  { title: 'Copy to OP-XY', says: 'Full-library backup and restore is not available yet.' },
 ] as const;
 
 async function helpJourney(page: Page, s: Surface) {
   await page.goto('/#/studio/transfer');
-  const task = page.getByRole('heading', { level: 1, name: 'Back up and transfer' });
+  const task = page.getByRole('heading', { level: 1, name: 'Copy to OP-XY' });
   await expect(task).toBeVisible();
   const help = page.getByRole('dialog', { name: 'Help' }),
     topicNav = help.getByRole('navigation', { name: 'Help topics' });
   for (const topic of helpTopics) {
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await expect(help.getByRole('heading', { level: 2, name: 'Studio guide' })).toBeVisible();
-    await expect(topicNav.getByRole('button'), 'all eight topics are offered').toHaveCount(
+    await expect(topicNav.getByRole('button'), 'all nine topics are offered').toHaveCount(
       helpTopics.length,
     );
     const choice = topicNav.getByRole('button', { name: topic.title, exact: true });
@@ -275,84 +280,50 @@ async function helpJourney(page: Page, s: Surface) {
     ).toBeVisible();
     await expect(help.getByRole('article')).toContainText(topic.says);
     await s.captureFixed(`help-${slug(topic.title)}`, help);
-    // Returning closes Help and leaves the task that was open underneath.
-    await help.getByRole('button', { name: 'Return to my task', exact: true }).click();
+    // Closing Help leaves the task that was open underneath.
+    await help.getByRole('button', { name: 'Close Help', exact: true }).click();
     await expect(help).toBeHidden();
     await expect(task).toBeVisible();
     expect(new URL(page.url()).hash).toBe('#/studio/transfer');
   }
 }
 
-// Summary text and one visible consequence of opening each disclosure, copied from MultisampleGuide.tsx.
-// Item counts are for a project with at most one recording.
-const guideDisclosures = [
-  {
-    summary: 'Steps for a first instrument',
-    says: 'plays the sample at its original pitch',
-    items: 5,
-  },
-  { summary: 'When should I use looping?', says: 'Usually leave it off:', items: 0 },
-  { summary: 'How do I set good loop points?', says: 'Pick a steady section', items: 5 },
-  { summary: 'What should I listen for?', says: 'The beginning sounds cut off:', items: 3 },
-  {
-    summary: 'What do the status marks mean?',
-    says: 'Valid values do not guarantee a good sound.',
-    items: 0,
-  },
-] as const;
-
-async function guideJourney(page: Page, s: Surface) {
+// The guide beside the editor is gone; its text belongs to Help. What was around it stands behind one line.
+async function instrumentAdvancedJourney(page: Page, s: Surface) {
   await gotoWorkspace(page, 'multisample');
   await expectMultisampleLoaded(page, 0);
-  const guide = page.getByRole('complementary', { name: 'Multisampling guide' });
-  await expect(
-    guide.getByRole('heading', { level: 3, name: 'Start with one recording' }),
-  ).toBeVisible();
-  await guide.getByText('Learn more Playing, looping & finishing', { exact: true }).click();
-  const topics = guide.locator('.studio-listening-help');
-  await expect(topics.locator('details')).toHaveCount(guideDisclosures.length);
-  const disclosure = (summary: string) =>
-    topics.locator('details').filter({ has: page.locator('summary', { hasText: summary }) });
-  // With nothing loaded the first-instrument steps start open and the rest start closed.
-  for (const [index, item] of guideDisclosures.entries())
-    await expect(disclosure(item.summary)).toHaveJSProperty('open', index === 0);
-  await s.capture('guide-empty-project');
+  await expect(page.getByRole('complementary', { name: 'Multisampling guide' })).toHaveCount(0);
+  const line = page.locator('.studio-editor-root > details[data-advanced]'),
+    one = page.getByRole('region', { name: 'This recording', exact: true }),
+    all = page.getByRole('region', { name: 'All recordings', exact: true });
+  await expect(line).toHaveCount(1);
+  await expect(line).toHaveJSProperty('open', false);
+  await expect(all).toBeHidden();
+  await s.capture('instrument-empty-project');
+  await line.locator('summary').click();
+  // Without a recording there is nothing to set for one.
+  await expect(one).toHaveCount(0);
+  await expect(all.getByText(/^C3 and C4 can both mean note 60\./)).toBeVisible();
+  await s.capture('instrument-empty-advanced');
 
-  for (const item of guideDisclosures) {
-    const details = disclosure(item.summary),
-      summary = details.locator('summary');
-    if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open)))
-      await summary.click();
-    await expect(details).toHaveJSProperty('open', true);
-    await expect(details.getByText(item.says)).toBeVisible();
-    if (item.items) await expect(details.getByRole('listitem')).toHaveCount(item.items);
-    if (item.summary === 'When should I use looping?')
-      await expect(
-        details.getByRole('img', {
-          name: 'Play the beginning once, then repeat the selected loop section',
-        }),
-      ).toBeVisible();
-    await s.capture(`guide-${slug(item.summary)}`);
-    await summary.click();
-    await expect(details).toHaveJSProperty('open', false);
-    await expect(details.getByText(item.says)).toBeHidden();
-  }
-
-  // Loading a recording changes the guide's advice; reading the guide changed nothing in the project.
   await page.getByLabel('choose multisample audio files').setInputFiles(tone('remaining-C4.wav'));
   await applyAudioImport(page);
   await expectMultisampleLoaded(page, 1);
-  await expect(guide.getByRole('heading', { level: 3, name: 'Try your sound' })).toBeVisible();
-  await expect(guide.getByText('Assigned key', { exact: true })).toBeVisible();
-  await expect(guide).toContainText('original pitch on');
-  await s.capture('guide-one-recording');
+  await expect(one.getByRole('spinbutton')).toHaveCount(2);
+  await expect(line.locator('summary')).toHaveText('Advanced standard settings');
+  await one.getByRole('checkbox', { name: 'Include this recording in the preset' }).uncheck();
+  await expect(line.locator('summary')).toHaveText('Advanced 1 changed');
+  await s.capture('instrument-one-recording-advanced');
+  // Reading what is there changed nothing, and one Undo takes the one change back.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(line.locator('summary')).toHaveText('Advanced standard settings');
 }
 
 async function importReviewJourney(page: Page, s: Surface) {
   await gotoWorkspace(page, 'multisample');
   await expectMultisampleLoaded(page, 0);
   const chooser = page.getByLabel('choose multisample audio files'),
-    editor = page.getByRole('region', { name: 'Focused multisample editor' });
+    editor = page.getByRole('region', { name: 'Chosen recording' });
   await chooser.setInputFiles(tone('remaining-C4.wav'));
   await applyAudioImport(page);
   await expectMultisampleLoaded(page, 1);
@@ -368,7 +339,7 @@ async function importReviewJourney(page: Page, s: Surface) {
   await expect(dialog.getByText(/^1 audio file ready\./)).toBeVisible();
   const include = dialog.getByRole('checkbox', { name: 'Include mystery-take.wav', exact: true });
   const note = await importKeyPicker(page, 'mystery-take.wav');
-  const add = dialog.getByRole('button', { name: 'Add selected sounds', exact: true }),
+  const add = dialog.getByRole('button', { name: ADD_SOUNDS }),
     cancel = dialog.getByRole('button', { name: 'Cancel import', exact: true });
   await expect(
     dialog.getByText('Which key should play this recording at its original pitch?', {
@@ -384,7 +355,7 @@ async function importReviewJourney(page: Page, s: Surface) {
 
   const details = dialog.locator('details.studio-technical-details');
   await expect(details).toHaveJSProperty('open', false);
-  await details.getByText('Audio file details', { exact: true }).click();
+  await details.getByText('Section and file details', { exact: true }).click();
   await expect(details).toHaveJSProperty('open', true);
   await expect(details).toContainText(
     /source bit depth .+ · source rate .+ · source channels .+ · decoded \d+ Hz \/ \d+ ch/,
@@ -438,12 +409,12 @@ async function libraryJourney(page: Page, s: Surface) {
   await expect(page.getByText('No saved presets yet', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Build a drum kit', exact: true }).click();
   await expectDrumLoaded(page, 0);
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await expectDrumLoaded(page, 10);
   await instrumentName(page).fill('Remaining kit');
   await instrumentName(page).blur();
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Remaining kit” to the library in this browser.', {
       exact: true,
@@ -644,10 +615,13 @@ for (const { width, appearance, theme } of PRESENTATIONS) {
       await expectPresentation(page, appearance, theme);
     });
 
-    test('each of the five multisampling guide disclosures opens, explains and closes', async ({
+    test('the instrument keeps one closed line, and it tells what is not standard', async ({
       page,
     }, testInfo) => {
-      await guideJourney(page, surface(page, testInfo.project.name, folder, 'b-guide'));
+      await instrumentAdvancedJourney(
+        page,
+        surface(page, testInfo.project.name, folder, 'b-advanced'),
+      );
       await expectPresentation(page, appearance, theme);
     });
 

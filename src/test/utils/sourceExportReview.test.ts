@@ -138,7 +138,7 @@ describe('reviewed source classification and output planning', () => {
           drumSettings: { ...state.drumSettings, audioFormat },
         };
         expect(buildDeviceExportPreflight(exportState, 'drum').warnings.join(' ')).toContain(
-          'float audio will be converted to 24-bit PCM',
+          'float and is changed to 24-bit',
         );
         const zip = await JSZip.loadAsync(
           await generateDrumPatch(
@@ -202,13 +202,13 @@ describe('reviewed source classification and output planning', () => {
       const state = fixture(false);
       state.drumSettings.audioFormat = audioFormat;
       const preflight = buildDeviceExportPreflight(state, 'drum');
-      expect(preflight.warnings.some((w) => w.includes('float audio'))).toBe(false);
+      expect(preflight.warnings.some((w) => w.includes('float and'))).toBe(false);
       expect(
         preflight.warnings.some((w) => w.includes('32-bit integer audio is reduced to 24-bit')),
       ).toBe(audioFormat === 'wav');
       if (audioFormat === 'wav') {
         expect(preflight.formatSummary).toContain('24-bit');
-        expect(preflight.estimatedBytes).toBe(44 + 4 * 3);
+        expect(preflight.estimatedBytes).toBe(88 + 4 * 3);
       }
       const zip = await JSZip.loadAsync(
         await generateDrumPatch(state, 'Integer', undefined, undefined, undefined, audioFormat),
@@ -246,7 +246,7 @@ describe('reviewed source classification and output planning', () => {
         state.drumSettings.bitDepth = state.multisampleSettings.bitDepth = depth;
         expect(
           buildDeviceExportPreflight(state, instrument).warnings.some((w) =>
-            w.includes('float audio'),
+            w.includes('float and'),
           ),
         ).toBe(depth === 0);
         const blob =
@@ -464,8 +464,7 @@ describe('round-2 source recovery and strict encoders', () => {
     state.drumSamples[0].isFloat = true;
     state.drumSamples[0].originalBitDepth = undefined;
     const preflight = buildDeviceExportPreflight(state, 'drum');
-    expect(preflight.warnings.join(' ')).toContain('24-bit PCM');
-    expect(preflight.warnings.join(' ')).not.toContain('16-bit export fallback');
+    expect(preflight.warnings).toEqual(['1 sound is float and is changed to 24-bit.']);
   });
   it.each([0, 16, 24, 32])('notes integer32 WAV depth reduction on request %s', (depth) => {
     const state = fixture(false);
@@ -673,8 +672,6 @@ describe('round-3 depth routing and retained-source regressions', () => {
       const preflight = buildDeviceExportPreflight(state, kind);
       expect(preflight.errors).toEqual([]);
       expect(preflight.formatSummary).toContain('24-bit');
-      // Preflight estimates a 44-byte header for both formats; PCM payload must be 3 bytes/frame.
-      expect(preflight.estimatedBytes).toBe(44 + integers.length * 3);
       const blob =
         kind === 'drum'
           ? await generateDrumPatch(state, 'Valid20', undefined, undefined, undefined, format)
@@ -691,6 +688,7 @@ describe('round-3 depth routing and retained-source regressions', () => {
       const member = Object.values(zip.files).find((file) => /\.(wav|aif|aiff)$/.test(file.name))!;
       const output = await member.async('arraybuffer');
       const result = new DataView(output);
+      expect(preflight.estimatedBytes).toBe(output.byteLength);
       if (format === 'wav') {
         expect(parseWavHeader(result)).toMatchObject({
           format: 'PCM',

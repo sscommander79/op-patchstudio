@@ -3,11 +3,13 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport } from './import-helpers';
 import {
+  drumAdvanced,
   chooseDrumPadFile,
   downloadDevicePreset,
   expectMultisampleLoaded,
   gotoWorkspace,
   openAdvanced,
+  chooseView,
 } from './workspace-actions';
 
 function wavFixture48k(name = 'loop-C4.wav') {
@@ -61,7 +63,10 @@ async function uploadDrum(page: Page) {
 }
 
 async function openEditor(page: Page) {
-  const zoom = page.getByTitle('Zoom and edit waveform', { exact: true }).first();
+  const zoom = page
+    .getByTitle('Zoom and edit waveform', { exact: true })
+    .or(page.getByRole('button', { name: 'Trim', exact: true }))
+    .first();
   await expect(zoom).toBeVisible();
   const touchCapable = await page.evaluate(() => navigator.maxTouchPoints > 0);
   if (touchCapable) await zoom.tap();
@@ -90,6 +95,11 @@ test.describe('explicit 48 kHz source-to-44.1 kHz export contract', () => {
     page,
   }) => {
     await uploadMultisample(page);
+    // This file brings no loop, so a new instrument plays it once until a person asks for more.
+    const looping = page.getByRole('switch', { name: 'Looping', exact: true });
+    await expect(looping).not.toBeChecked();
+    await looping.click();
+    await expect(looping).toBeChecked();
     let dialog = await openEditor(page);
     await expect(dialog.getByLabel('Playback start frames')).toHaveValue('0');
     await expect(dialog.getByLabel('Playback end frames')).toHaveValue('4800');
@@ -194,8 +204,8 @@ test('drum table opens the same frame editor and Cancel preserves its markers', 
   page,
 }) => {
   await uploadDrum(page);
-  await page.getByText('Advanced settings +', { exact: true }).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await drumAdvanced(page).click();
+  await chooseView(page, 'Table');
   let dialog = await openEditor(page);
   await expect(dialog.getByLabel('Playback start frames')).toHaveValue('0');
   // Source dimensions come from the fixture header, independently of device-rate decoding.
@@ -209,10 +219,14 @@ test('drum table opens the same frame editor and Cancel preserves its markers', 
   await expect(dialog.getByLabel('Playback end frames')).toHaveValue(String(decodedFrames));
 });
 
-test('waveform surface opens zoom and Escape preserves existing markers', async ({ page }) => {
+test('waveform surface in the table opens zoom and Escape preserves existing markers', async ({
+  page,
+}) => {
   await uploadDrum(page);
-  const editor = page.getByRole('region', { name: 'Focused sample editor' });
-  await editor.locator('canvas').click({ position: { x: 40, y: 45 } });
+  await drumAdvanced(page).click();
+  await chooseView(page, 'Table');
+  const surface = page.locator('.drum-design canvas').filter({ visible: true }).first();
+  await surface.click({ position: { x: 40, y: 20 } });
   const dialog = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Playback start frames', { exact: true })).toHaveValue('0');
@@ -220,7 +234,7 @@ test('waveform surface opens zoom and Escape preserves existing markers', async 
   await dialog.getByLabel('Playback start frames').fill('100');
   await dialog.press('Escape');
   await expect(dialog).toBeHidden();
-  await editor.locator('canvas').click({ position: { x: 40, y: 45 } });
+  await surface.click({ position: { x: 40, y: 20 } });
   await expect(dialog.getByLabel('Playback start frames', { exact: true })).toHaveValue(before);
   await dialog.press('Escape');
 });

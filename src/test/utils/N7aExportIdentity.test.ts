@@ -35,6 +35,8 @@ describe('N7a export byte identity', () => {
       vi.setSystemTime(new Date('2026-12-01T00:00:00Z'));
       const state = {
         ...initialState,
+        // As in every project when these numbers were written.
+        multisampleSettings: { ...initialState.multisampleSettings, loopEnabled: true },
         multisampleFiles: roots.map((root, i) => duplicateZone(`source-${i}.wav`, root)),
       };
       const blob = await generateMultisamplePatch(state, 'N7a identity', 8000, 16, 'mono');

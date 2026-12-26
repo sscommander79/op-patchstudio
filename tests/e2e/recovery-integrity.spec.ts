@@ -98,7 +98,9 @@ test('library audio preserves precision, channel count and original sample rate'
     const libraryUrl = '/src/utils/libraryUtils.ts';
     const defaultsUrl = '/src/utils/defaultSettings.ts';
     const dbUrl = '/src/utils/indexedDB.ts';
-    const { savePresetToLibrary, blobToAudioBuffer } = await import(libraryUrl);
+    const storedAudioUrl = '/src/utils/storedAudio.ts';
+    const { savePresetToLibrary } = await import(libraryUrl);
+    const { decodeStoredAudio } = await import(storedAudioUrl);
     const { defaultDrumSettings, defaultMultisampleSettings } = await import(defaultsUrl);
     const { indexedDB: db } = await import(dbUrl);
     const audio = new AudioBuffer({ length: 32, sampleRate: 48000, numberOfChannels: 2 });
@@ -133,7 +135,7 @@ test('library audio preserves precision, channel count and original sample rate'
     const preset = presets.find((item: { name: string }) => item.name === 'Precision fixture');
     const context = new AudioContext({ sampleRate: 44100 });
     try {
-      const restored = await blobToAudioBuffer(preset.data.drumSamples[0].audioBlob, context);
+      const restored = await decodeStoredAudio(preset.data.drumSamples[0].audioBlob, context);
       return {
         channels: restored.numberOfChannels,
         rate: restored.sampleRate,
@@ -182,6 +184,7 @@ test('a stale storage owner detects another revision and cannot overwrite it bef
     try {
       await owner.saveSession(state);
       const unchanged = await owner.hasExternalRevisionChange();
+      const told = new Promise<void>((resolve) => owner.subscribeExternalChange(resolve));
       await other.loadSession();
       await other.saveSession({
         ...state,
@@ -195,6 +198,9 @@ test('a stale storage owner detects another revision and cannot overwrite it bef
         staleSaveRejected = true;
       }
       const retained = (await db.getSession('current-session')).drumSettings.presetName;
+      // The notice of a save comes a moment after it. One that comes while the same save is being
+      // restored makes the owner refuse once, which loses nothing and is not what is tested here.
+      await told;
       const restored = await owner.restoreSession();
       const afterRestore = await owner.hasExternalRevisionChange();
       return {

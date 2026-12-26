@@ -28,7 +28,7 @@ function expectConflict(project: Awaited<ReturnType<typeof deserializeProject>>)
       type: 'warning',
       title: 'Loaded project has root-note conflicts',
       message: expect.stringMatching(
-        /C3.*MIDI 60.*legacy-a.wav.*legacy-b.wav.*Export is blocked until.*resolved/,
+        /C3.*MIDI 60.*legacy-a.wav.*legacy-b.wav.*Download for OP-XY waits until.*resolved/,
       ),
     });
   }
@@ -38,7 +38,7 @@ function expectConflict(project: Awaited<ReturnType<typeof deserializeProject>>)
   });
   expect(library.multisampleFiles.map((zone) => zone.rootNote)).toEqual([60, 60]);
   expect(library.notifications.at(-1)?.message).toMatch(
-    /MIDI 60.*Export is blocked until.*resolved/,
+    /MIDI 60.*Download for OP-XY waits until.*resolved/,
   );
   const state = appReducer(legacyDuplicateState(), { type: 'RESTORE_SESSION', payload: project });
   expect(buildDeviceExportPreflight(state, 'multisample').errors.join(' ')).toMatch(

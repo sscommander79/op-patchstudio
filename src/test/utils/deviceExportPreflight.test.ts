@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialState, type DrumSample } from '../../context/AppContext';
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
+import { measureExportAudioBytes } from '../../utils/fitToSize';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 import { audioContextManager } from '../../utils/audioContext';
 import JSZip from 'jszip';
@@ -57,6 +58,46 @@ describe('device export preflight', () => {
     expect(plan.formatSummary).toBe('WAV · 44.1 kHz · 16-bit · mono');
   });
 
+  it('tells the float sounds in one line, and names only those that lose something', () => {
+    const float = (name: string, key: number, values: number[], bits = 32) => {
+      const sample = loaded(name, 4410, key);
+      sample.audioBuffer!.copyToChannel(Float32Array.from(values), 0);
+      return { ...sample, isFloat: true, originalBitDepth: bits };
+    };
+    const kit = (...drumSamples: DrumSample[]) => ({
+      ...initialState,
+      drumSettings: { ...initialState.drumSettings, presetName: 'Kit', bitDepth: 16 },
+      drumSamples,
+    });
+    const sounds = [float('kick', 0, [0.5]), float('snare', 1, [2, -2]), float('hat', 2, [NaN])];
+    expect(buildDeviceExportPreflight(kit(...sounds), 'drum').warnings).toEqual([
+      '3 sounds are 32-bit float and are changed to 16-bit. Too loud in places, which can distort: snare (2 values). Broken values, which become silence: hat (1 value).',
+    ]);
+    expect(
+      buildDeviceExportPreflight(kit(sounds[0], float('tom', 1, [0], 64)), 'drum').warnings,
+    ).toEqual(['2 sounds are float and are changed to 16-bit.']);
+  });
+
+  it('reads float audio once, however often the name changes', () => {
+    const kick = { ...loaded('kick', 4410, 0), isFloat: true, originalBitDepth: 32 };
+    kick.audioBuffer!.copyToChannel(Float32Array.of(2, NaN), 0);
+    const state = {
+      ...initialState,
+      drumSettings: { ...initialState.drumSettings, bitDepth: 16 },
+      drumSamples: [kick],
+    };
+    const reads = vi.spyOn(kick.audioBuffer!, 'getChannelData');
+    const plans = ['K', 'Ki', 'Kit', 'Kit ', 'Kit 2'].map((name) =>
+      buildDeviceExportPreflight(state, 'drum', false, name),
+    );
+    expect(plans.map(({ name }) => name)).toEqual(['K', 'Ki', 'Kit', 'Kit', 'Kit 2']);
+    for (const { warnings } of plans)
+      expect(warnings).toEqual([
+        '1 sound is 32-bit float and is changed to 16-bit. Too loud in places, which can distort: kick (1 value). Broken values, which become silence: kick (1 value).',
+      ]);
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
   it('includes retained audio only after explicit opt in and warns with trim or slice guidance', () => {
     const state = {
       ...initialState,
@@ -91,7 +132,7 @@ describe('device export preflight', () => {
     expect(plan.mappedCount).toBe(1);
     expect(plan.warnings.join(' ')).not.toMatch(/20 seconds/);
     expect(plan.estimatedBytes).toBeGreaterThan(44100 * 20 * 2);
-    expect(plan.sizeBasis).toMatch(/complete exported audio file.*selected trim range/i);
+    expect(plan.sizeBasis).toMatch(/each sound file as a whole, also what the trim leaves out/);
   });
 
   it('blocks blank names, unassigned-only drum projects and invalid source dimensions', () => {
@@ -101,8 +142,8 @@ describe('device export preflight', () => {
 
     const plan = buildDeviceExportPreflight(state, 'drum', false);
 
-    expect(plan.errors).toContain('Enter an instrument name before exporting.');
-    expect(plan.errors).toContain('Assign at least one sample to a playable pad before exporting.');
+    expect(plan.errors).toContain('Give the preset a name.');
+    expect(plan.errors).toContain('Put at least one sound on a pad.');
     expect(plan.errors.join(' ')).toMatch(/broken.*audio data/i);
   });
 
@@ -131,8 +172,8 @@ describe('device export preflight', () => {
     expect(plan.formatSummary).toBe(
       'WAV · 48 kHz · source depth where known; 16-bit fallback · stereo',
     );
-    expect(plan.warnings.join(' ')).toMatch(/unknown source bit depth.*16-bit export fallback/i);
-    expect(plan.estimatedBytes).toBe(44 + 4800 * 2 * 2);
+    expect(plan.warnings.join(' ')).toMatch(/bit depth of 1 sound is not known, so 16-bit is used/);
+    expect(plan.estimatedBytes).toBe(88 + 4800 * 2 * 2);
 
     const preserve = buildDeviceExportPreflight(
       { ...state, drumSettings: { ...state.drumSettings, sampleRate: 0 } },
@@ -165,7 +206,7 @@ describe('device export preflight', () => {
     };
     const drum = buildDeviceExportPreflight(drumState, 'drum');
     expect(drum.formatSummary).toBe('WAV · 44.1 kHz · 16-bit · mono');
-    expect(drum.estimatedBytes).toBe(44 + 44_100 * 2);
+    expect(drum.estimatedBytes).toBe(88 + 44_100 * 2);
 
     const mono = {
       ...converted,
@@ -181,7 +222,7 @@ describe('device export preflight', () => {
       'drum',
     );
     expect(keep.formatSummary).toBe('WAV · 48 kHz · 16-bit · mono');
-    expect(keep.estimatedBytes).toBe(44 + 48_000 * 2);
+    expect(keep.estimatedBytes).toBe(88 + 48_000 * 2);
   });
 
   it('matches explicit legacy-mismatch mono export bytes used by preflight', async () => {
@@ -230,6 +271,60 @@ describe('device export preflight', () => {
       dataOffset += 8 + view.getUint32(dataOffset + 4, true);
     expect(view.getUint16(22, true)).toBe(1);
     expect(view.getUint32(24, true)).toBe(44_100);
-    expect(view.getUint32(dataOffset + 4, true)).toBe(plan.estimatedBytes - 44);
+    // 44 bytes of headers, and 44 for the chunk with the root note.
+    expect(view.getUint32(dataOffset + 4, true)).toBe(plan.estimatedBytes - 88);
+    expect(bytes.byteLength).toBe(plan.estimatedBytes);
+  });
+
+  describe.each(['drum', 'multisample'] as const)('the size of a %s export', (instrument) => {
+    beforeEach(() => {
+      vi.spyOn(audioContextManager, 'createOfflineContext').mockImplementation(
+        (channels, length, sampleRate) =>
+          ({
+            destination: {},
+            createBufferSource: () => ({ buffer: null, connect: vi.fn(), start: vi.fn() }),
+            createGain: () => ({ gain: { value: 1 }, connect: vi.fn() }),
+            startRendering: async () =>
+              new AudioBuffer({ numberOfChannels: channels, length, sampleRate }),
+          }) as unknown as OfflineAudioContext,
+      );
+    });
+    afterEach(() => vi.restoreAllMocks());
+    const project = (audioFormat: 'wav' | 'aiff', bitDepth: number, extra = {}) => {
+      const samples = [loaded('odd', 4_411, 0), loaded('even', 1_000, 1)];
+      const settings = { presetName: 'Size', audioFormat, bitDepth, ...extra };
+      return {
+        ...initialState,
+        drumSettings: { ...initialState.drumSettings, ...settings },
+        multisampleSettings: { ...initialState.multisampleSettings, ...settings },
+        drumSamples: samples,
+        multisampleFiles: samples.map((sample, index) => ({
+          ...sample,
+          rootNote: 60 + index,
+          loopStart: 100 / 44_100,
+          loopEnd: 701 / 44_100,
+        })),
+      };
+    };
+    const formats = [
+      ...[0, 8, 12, 16, 24].map((depth) => ['wav', depth] as const),
+      ...[0, 8, 12, 16, 24, 32].map((depth) => ['aiff', depth] as const),
+    ];
+
+    it.each(formats)('is that of the encoded %s files (bit depth %i)', async (format, depth) => {
+      for (const loopEnabled of [true, false]) {
+        const state = project(format, depth, { loopEnabled });
+        expect(buildDeviceExportPreflight(state, instrument).estimatedBytes).toBe(
+          await measureExportAudioBytes(state, instrument),
+        );
+      }
+    });
+
+    it('is that of the files that are cut at the loop end', async () => {
+      const state = project('wav', 16, { cutAtLoopEnd: true });
+      expect(buildDeviceExportPreflight(state, instrument).estimatedBytes).toBe(
+        await measureExportAudioBytes(state, instrument),
+      );
+    });
   });
 });

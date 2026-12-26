@@ -1,27 +1,14 @@
 import { restoreFloatSource } from './floatSource';
-import { indexedDB } from './indexedDB';
+import { indexedDB, type PresetData } from './indexedDB';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
+import { freePresetName } from './presetNames';
 import { sessionStorageIndexedDB } from './sessionStorageIndexedDB';
 import { decodeStoredAudio, restoreSourceFile } from './storedAudio';
+import { keepCrossfades } from './importedCrossfade';
 import { createProjectSnapshot, restoreProjectSettings } from './projectSerialization';
-import type { RestoredProject } from './projectSerialization';
+import type { ProjectSnapshot, RestoredProject } from './projectSerialization';
 import { framesToSeconds, normalizeSecondRanges } from './loopEditing';
 import { serializeAudioBounds, serializeLibraryAudioAsset } from './audioAssetSerialization';
-
-// --- AudioBuffer <-> Blob utilities ---
-// You must have a utility to convert AudioBuffer to WAV ArrayBuffer
-import { audioBufferToWav } from './wavExport';
-
-export async function audioBufferToWavBlob(audioBuffer: AudioBuffer): Promise<Blob> {
-  return await audioBufferToWav(audioBuffer);
-}
-
-export async function blobToAudioBuffer(
-  blob: Blob,
-  audioContext: AudioContext,
-): Promise<AudioBuffer> {
-  return decodeStoredAudio(blob, audioContext);
-}
 
 // --- Strip AudioBuffer and replace with Blob for storage (preserving drum sample indexes) ---
 interface StoredSampleMetadata {
@@ -102,14 +89,17 @@ async function prepareDrumSamplesForStorage(
 // --- Strip AudioBuffer and replace with Blob for multisample files ---
 async function prepareMultisampleFilesForStorage(
   multisampleFiles: AppState['multisampleFiles'],
+  importedPreset: AppState['importedMultisamplePreset'],
 ): Promise<StoredMultisampleFile[]> {
   if (!Array.isArray(multisampleFiles)) {
     return [];
   }
 
   const preparedFiles: StoredMultisampleFile[] = [];
-  for (const file of multisampleFiles) {
-    if (file && file.isLoaded && file.audioBuffer) {
+  // Only what is stored is matched with the preset again when it is loaded.
+  const stored = multisampleFiles.filter((file) => file && file.isLoaded && file.audioBuffer);
+  for (const file of keepCrossfades(stored, importedPreset)) {
+    if (file.audioBuffer) {
       const { audioBlob, audioBuffer, source: rest } = serializeLibraryAudioAsset(file);
       const bounds = serializeAudioBounds(
         audioBuffer,
@@ -160,10 +150,106 @@ export interface LibraryPreset {
   sampleCount?: number; // Number of samples in the preset
 }
 
+/** A preset of the selected instrument as the library stores it. Nothing is stored here. */
+export async function createLibraryPreset(
+  state: ProjectSnapshot,
+  presetName: string,
+  type: 'drum' | 'multisample',
+): Promise<LibraryPreset> {
+  state = createProjectSnapshot(state);
+  // Serialize only the selected instrument. Legacy combined payloads remain readable.
+  const drumSamples = type === 'drum' ? await prepareDrumSamplesForStorage(state.drumSamples) : [];
+  const multisampleFiles =
+    type === 'multisample'
+      ? await prepareMultisampleFilesForStorage(
+          state.multisampleFiles,
+          state.importedMultisamplePreset,
+        )
+      : [];
+  const presetData: LibraryPresetData =
+    type === 'drum'
+      ? {
+          drumSettings: state.drumSettings,
+          drumSamples,
+          multisampleFiles: [],
+          importedDrumPreset: state.importedDrumPreset,
+          midiNoteMapping: state.midiNoteMapping,
+        }
+      : {
+          multisampleSettings: state.multisampleSettings,
+          multisampleFiles,
+          drumSamples: [],
+          importedMultisamplePreset: state.importedMultisamplePreset,
+          midiNoteMapping: state.midiNoteMapping,
+          selectedMultisample: state.selectedMultisample,
+        };
+
+  return {
+    id: crypto.randomUUID(),
+    name: presetName,
+    type,
+    data: presetData,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    isFavorite: false,
+    sampleCount:
+      type === 'drum'
+        ? drumSamples.length // Now this counts actual loaded samples
+        : multisampleFiles.filter((f) => f && f.isLoaded).length,
+  };
+}
+
+/** What a project without a name is called, before its number. */
+export const PLAIN_NAME = { drum: 'Drum kit', multisample: 'Instrument' };
+
+/** The name for a project without one: the first that no preset in the Library has. */
+export async function suggestPresetName(type: 'drum' | 'multisample'): Promise<string> {
+  const plain = PLAIN_NAME[type];
+  try {
+    const saved = await indexedDB.getPresetSummaries();
+    return freePresetName(
+      plain,
+      saved.flatMap(({ name }) => (typeof name === 'string' ? [name] : [])),
+    );
+  } catch {
+    // A Library that cannot be read stops no download, and saving finds it out by itself.
+    return plain;
+  }
+}
+
+/** A preset carries its name in its settings as well. */
+export function renamedPreset(preset: PresetData, presetName: string): PresetData {
+  const settings = preset.type === 'drum' ? 'drumSettings' : 'multisampleSettings',
+    data = preset.data as LibraryPresetData;
+  return {
+    ...preset,
+    name: presetName,
+    data: { ...data, [settings]: { ...data[settings], presetName } },
+  };
+}
+
+/**
+ * Saves a project without a name under the first that is free, which is found where it is saved, so
+ * that two saves at once get two names. `name` is the one that it got.
+ */
+export async function saveNamelessToLibrary(state: AppState, type: 'drum' | 'multisample') {
+  let name: string | undefined;
+  const result = await savePresetToLibrary(state, PLAIN_NAME[type], type, async (preset) => {
+    const outcome = await indexedDB.addNamedPreset(preset, (row, taken) =>
+      renamedPreset(row, freePresetName(PLAIN_NAME[type], taken)),
+    );
+    if (outcome.status !== 'saved')
+      throw outcome.status === 'failed' ? outcome.error : new Error('The save was stopped');
+    name = outcome.summary.name;
+  });
+  return { ...result, name };
+}
+
 export async function savePresetToLibrary(
   state: AppState,
   presetName: string,
   type: 'drum' | 'multisample',
+  store: (preset: LibraryPreset) => Promise<void> = (preset) => indexedDB.savePreset(preset),
 ): Promise<{ success: boolean; error?: string }> {
   try {
     if (!presetName.trim()) {
@@ -173,45 +259,7 @@ export async function savePresetToLibrary(
       };
     }
 
-    state = { ...state, ...createProjectSnapshot(state) };
-    // Serialize only the selected instrument. Legacy combined payloads remain readable.
-    const drumSamples =
-      type === 'drum' ? await prepareDrumSamplesForStorage(state.drumSamples) : [];
-    const multisampleFiles =
-      type === 'multisample' ? await prepareMultisampleFilesForStorage(state.multisampleFiles) : [];
-    const presetData: LibraryPresetData =
-      type === 'drum'
-        ? {
-            drumSettings: state.drumSettings,
-            drumSamples,
-            multisampleFiles: [],
-            importedDrumPreset: state.importedDrumPreset,
-            midiNoteMapping: state.midiNoteMapping,
-          }
-        : {
-            multisampleSettings: state.multisampleSettings,
-            multisampleFiles,
-            drumSamples: [],
-            importedMultisamplePreset: state.importedMultisamplePreset,
-            midiNoteMapping: state.midiNoteMapping,
-            selectedMultisample: state.selectedMultisample,
-          };
-
-    const preset: LibraryPreset = {
-      id: crypto.randomUUID(),
-      name: presetName,
-      type,
-      data: presetData,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      isFavorite: false,
-      sampleCount:
-        type === 'drum'
-          ? drumSamples.length // Now this counts actual loaded samples
-          : multisampleFiles.filter((f) => f && f.isLoaded).length,
-    };
-
-    await indexedDB.savePreset(preset);
+    await store(await createLibraryPreset(state, presetName, type));
 
     // The preset transaction is already committed. This optional marker must not
     // turn a successful save into a reported failure and encourage duplicate retries.
@@ -233,30 +281,6 @@ export async function savePresetToLibrary(
   }
 }
 
-export async function resetAllSettings(
-  _state: AppState,
-  type: 'drum' | 'multisample',
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    if (type === 'drum') {
-      // Reset drum settings to defaults
-      // This would need to be implemented based on your default values
-      // For now, we'll just return success
-      return { success: true };
-    } else {
-      // Reset multisample settings to defaults
-      // This would need to be implemented based on your default values
-      // For now, we'll just return success
-      return { success: true };
-    }
-  } catch (error) {
-    console.error('Failed to reset settings:', error);
-    return {
-      success: false,
-      error: 'failed to reset settings',
-    };
-  }
-}
 /** Decode every required sample before returning a single atomic editor update. */
 export function restoreLibrarySamples(
   samples: StoredDrumSample[],

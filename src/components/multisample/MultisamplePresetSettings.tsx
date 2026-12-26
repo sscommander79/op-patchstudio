@@ -5,6 +5,9 @@ import type { AppAction, AppState } from '../../context/AppContext';
 import { Select, SelectItem, Toggle, Slider } from '@carbon/react';
 import { ADSREnvelope } from '../common/ADSREnvelope';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
+import { changedLoop, changedPresetSettings } from '../../utils/changedInstrumentSettings';
+import { NOTE_NAMES } from '../../utils/constants';
+import { ONLY_SOME_LOOP, onlySomeBringLoops } from '../../utils/fileLoops';
 
 // ADSR Presets for different instrument types (copied from ADSREnvelope component)
 const ADSR_PRESETS = {
@@ -64,7 +67,7 @@ interface MultisampleAdvancedSettings {
 const createTrueDefaultSettings = (): MultisampleAdvancedSettings => {
   return {
     playmode: 'poly',
-    loopEnabled: true,
+    loopEnabled: false,
     loopOnRelease: true,
     transpose: 0,
     velocitySensitivity: 20,
@@ -117,6 +120,7 @@ export function MultisamplePresetSettings({
   showLoopSwitch = true,
 }: { showLoopSwitch?: boolean } = {}) {
   const { state, dispatch, importPresetFile } = useAppContext();
+  const onlySome = onlySomeBringLoops(state);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transposeGesture = useProjectEditGesture('multisample-preset-transpose');
   const widthGesture = useProjectEditGesture('multisample-preset-width');
@@ -156,8 +160,6 @@ export function MultisamplePresetSettings({
     dispatch({ type: SETTING_ACTION_TYPES[key], payload: value } as ScalarSettingAction<K>);
   };
 
-  const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-
   const handleImportClick = () => {
     fileInputRef.current?.click();
   };
@@ -195,8 +197,7 @@ export function MultisamplePresetSettings({
       { type: 'SET_MULTISAMPLE_TUNING_ROOT', payload: defaults.tuningRoot },
       { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: defaults.ampEnvelope },
       { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: defaults.filterEnvelope },
-      { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: defaults.loopEnabled },
-      { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: defaults.loopOnRelease },
+      { type: 'RESET_MULTISAMPLE_LOOP' },
     ];
     dispatch({ type: 'BATCH_EDIT', payload: actions });
   };
@@ -226,32 +227,8 @@ export function MultisamplePresetSettings({
     setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
-  // Get true default settings for comparison
-  const trueDefaults = createTrueDefaultSettings();
-
-  // Check if any settings have changed from their true default values
   const hasPresetChanges =
-    // Check non-envelope settings against true defaults
-    settings.playmode !== trueDefaults.playmode ||
-    settings.loopEnabled !== trueDefaults.loopEnabled ||
-    settings.loopOnRelease !== trueDefaults.loopOnRelease ||
-    settings.transpose !== trueDefaults.transpose ||
-    settings.velocitySensitivity !== trueDefaults.velocitySensitivity ||
-    settings.volume !== trueDefaults.volume ||
-    settings.width !== trueDefaults.width ||
-    settings.highpass !== trueDefaults.highpass ||
-    settings.portamentoType !== trueDefaults.portamentoType ||
-    settings.portamentoAmount !== trueDefaults.portamentoAmount ||
-    settings.tuningRoot !== trueDefaults.tuningRoot ||
-    // Check envelope settings against true defaults
-    settings.ampEnvelope.attack !== trueDefaults.ampEnvelope.attack ||
-    settings.ampEnvelope.decay !== trueDefaults.ampEnvelope.decay ||
-    settings.ampEnvelope.sustain !== trueDefaults.ampEnvelope.sustain ||
-    settings.ampEnvelope.release !== trueDefaults.ampEnvelope.release ||
-    settings.filterEnvelope.attack !== trueDefaults.filterEnvelope.attack ||
-    settings.filterEnvelope.decay !== trueDefaults.filterEnvelope.decay ||
-    settings.filterEnvelope.sustain !== trueDefaults.filterEnvelope.sustain ||
-    settings.filterEnvelope.release !== trueDefaults.filterEnvelope.release;
+    changedPresetSettings(settings) > 0 || changedLoop(settings, state.multisampleFiles);
 
   return (
     <div
@@ -437,12 +414,14 @@ export function MultisamplePresetSettings({
                       <div style={{ padding: '4px' }}>
                         <Toggle
                           id="multisample-loop-enabled"
+                          aria-describedby={onlySome ? 'multisample-loop-some' : undefined}
                           labelA="off"
                           labelB="on"
                           toggled={settings.loopEnabled}
                           onToggle={(checked) => setSetting('loopEnabled', checked)}
                           size="sm"
                         />
+                        {onlySome && <small id="multisample-loop-some">{ONLY_SOME_LOOP}</small>}
                       </div>
                     </div>
                   )}
@@ -595,7 +574,7 @@ export function MultisamplePresetSettings({
                         onChange={(e) => setSetting('tuningRoot', parseInt(e.target.value))}
                         size="sm"
                       >
-                        {noteNames.map((note, index) => (
+                        {NOTE_NAMES.map((note, index) => (
                           <SelectItem key={index} value={index.toString()} text={note} />
                         ))}
                       </Select>
@@ -1087,7 +1066,7 @@ export function MultisamplePresetSettings({
             <i className="fas fa-upload" style={{ fontSize: '1rem' }}></i>
             import patch.json
           </button>
-            <PresetCheckerAction />
+          <PresetCheckerAction />
         </div>
 
         <input

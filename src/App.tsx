@@ -11,10 +11,10 @@ import { BuildIdentityNotice } from './components/common/BuildIdentityNotice';
 import { Footer } from './components/common/Footer';
 import { SessionRestorationModal } from './components/common/SessionRestorationModal';
 import { useSessionManagement } from './hooks/useSessionManagement';
-import { registerOverlayControl } from './components/common/WaveformEditor';
 import { ProjectKeyboardShortcuts } from './components/common/ProjectKeyboardShortcuts';
 import { AudioImportProvider } from './components/common/AudioImportProvider';
 import { AppearanceSwitch } from './components/common/AppearanceSwitch';
+import { openWork } from './utils/openWork';
 import './theme/device-themes.scss';
 import './styles/studio.css';
 // Scoped to [data-studio-appearance="opxy"]; must load after studio.css.
@@ -45,11 +45,6 @@ function ThemePicker() {
   );
 }
 
-// Retained API for waveform callers. Small screens open the requested editor
-// directly; the studio never blocks work behind an orientation requirement.
-export const triggerRotateOverlay = (zoomCallback?: () => void) => zoomCallback?.();
-export const hideRotateOverlay = () => undefined;
-
 function AppContent() {
   const { state, dispatch } = useAppContext();
   const { resolved } = useStudioTheme();
@@ -65,15 +60,9 @@ function AppContent() {
     useSessionManagement();
 
   useEffect(() => {
-    registerOverlayControl((callback) => callback?.());
-  }, []);
-
-  useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash;
-      const modal = document.querySelector<HTMLElement>(
-        '[data-recording-modal="true"], [data-workspace-modal]',
-      );
+      const modal = openWork();
       if ((hash === '#/feedback' || hash === '#/donate') && modal) {
         window.history.replaceState(null, '', lastRoute.current || '#/studio/overview');
         modal.focus();
@@ -99,20 +88,23 @@ function AppContent() {
             <DonatePage />
           </Suspense>
         ) : (
+          <StudioShell
+            onRetrySave={saveSession}
+            themePicker={
+              <>
+                <AppearanceSwitch />
+                <ThemePicker />
+              </>
+            }
+          />
+        )}
+        {/* Outside the route switch, so a notice survives moving to the support pages. */}
+        <NotificationSystem
+          notifications={state.notifications}
+          onDismiss={(id) => dispatch({ type: 'REMOVE_NOTIFICATION', payload: id })}
+        />
+        {currentRoute === 'home' && (
           <>
-            <StudioShell
-              onRetrySave={saveSession}
-              themePicker={
-                <>
-                  <AppearanceSwitch />
-                  <ThemePicker />
-                </>
-              }
-            />
-            <NotificationSystem
-              notifications={state.notifications}
-              onDismiss={(id) => dispatch({ type: 'REMOVE_NOTIFICATION', payload: id })}
-            />
             <PWAInstallPrompt />
             <PWAUpdatePrompt />
             <BuildIdentityNotice />

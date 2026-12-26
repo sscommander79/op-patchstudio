@@ -1,11 +1,17 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace, projectAction, openWorkspace } from './workspace-actions';
+import {
+  drumAdvanced,
+  gotoWorkspace,
+  saveToLibrary,
+  openWorkspace,
+  chooseView,
+} from './workspace-actions';
 
 test('Escape discards demo and library dialog drafts without changing saved content', async ({
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   const count = page.getByRole('region', {
     name: 'Drum pad instrument, 10 of 24 loaded',
@@ -17,7 +23,7 @@ test('Escape discards demo and library dialog drafts without changing saved cont
   await expect(demo).toBeHidden();
   await expect(count).toBeVisible();
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Escape audit');
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Escape audit” to the library in this browser.', {
       exact: true,
@@ -49,7 +55,7 @@ test('Escape discards demo and library dialog drafts without changing saved cont
   ).toBeVisible();
 });
 
-test('recording connection checklist and official track links are reachable without hardware', async ({
+test('the help with the connection and official track links are reachable without hardware', async ({
   page,
   context,
 }) => {
@@ -57,13 +63,12 @@ test('recording connection checklist and official track links are reachable with
     route.fulfill({ status: 200, body: 'Isolated guide' }),
   );
   await gotoWorkspace(page, 'multisample');
-  await page.getByRole('button', { name: 'Record takes', exact: true }).click();
-  const capture = page.getByRole('dialog', { name: 'Record takes', exact: true });
-  const checklist = capture
-    .locator('details')
-    .filter({ has: page.locator('summary', { hasText: 'Connection checklist' }) });
-  await checklist.locator('summary').click();
-  await expect(checklist).toHaveAttribute('open', '');
+  await page.getByRole('button', { name: 'Record', exact: true }).first().click();
+  const capture = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
+  const help = capture.getByRole('heading', { name: 'Help with the connection' });
+  await expect(help).toBeHidden();
+  await capture.locator('details[data-advanced] > summary').click();
+  await expect(help).toBeVisible();
   await capture.getByRole('button', { name: 'Close', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Workspace' })
@@ -88,12 +93,13 @@ test('recording connection checklist and official track links are reachable with
 test('instrument and library help tooltips reveal explanations and dismiss on pointer exit', async ({
   page,
 }) => {
+  // WebKit on GitHub can stand still for 25 seconds, and answers nothing in that time.
+  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await gotoWorkspace(page, 'drum');
   for (const workspace of ['drum', 'multisample', 'library'] as const) {
     await openWorkspace(page, workspace);
-    if (workspace === 'multisample')
-      await page.getByRole('button', { name: 'Table', exact: true }).click();
+    if (workspace === 'multisample') await chooseView(page, 'Table');
     const icons = page.locator('.fa-question-circle');
     expect(await icons.count()).toBeGreaterThan(0);
     for (let i = 0; i < (await icons.count()); i++) {
@@ -101,9 +107,11 @@ test('instrument and library help tooltips reveal explanations and dismiss on po
       await expect(
         page.locator('.enhanced-tooltip-wrapper[style*="opacity: 1"] .enhanced-tooltip-content'),
       ).toBeVisible();
-      await expect(
-        page.locator('.enhanced-tooltip-wrapper[style*="opacity: 1"] .enhanced-tooltip-content'),
-      ).not.toHaveText('');
+      // One look with no limit of its own, so that a standstill does not count as an empty text.
+      const text = await page
+        .locator('.enhanced-tooltip-wrapper[style*="opacity: 1"] .enhanced-tooltip-content')
+        .textContent();
+      expect(text?.trim()).toBeTruthy();
       await page.getByRole('navigation', { name: 'Workspace' }).hover();
       await expect(
         page.locator('.enhanced-tooltip-wrapper[style*="opacity: 1"] .enhanced-tooltip-content'),

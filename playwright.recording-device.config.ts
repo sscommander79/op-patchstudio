@@ -7,7 +7,7 @@ const production=process.env.PLAYWRIGHT_PRODUCTION==='1';
 
 export default defineConfig({
   testDir:'./tests/e2e',
-  testMatch:['recording-fake-device.spec.ts','auto-sampling.spec.ts','guided-multisample-flow.spec.ts'],
+  testMatch:['recording-fake-device.spec.ts','auto-sampling.spec.ts','guided-multisample-flow.spec.ts','guided-missing-notes.spec.ts','drum-kit-fake-device.spec.ts'],
   globalSetup:'./tests/e2e/recordingFakeDeviceSetup.ts',
   fullyParallel:false,
   workers:1,

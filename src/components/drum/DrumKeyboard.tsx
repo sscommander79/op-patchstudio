@@ -1,6 +1,13 @@
-import { physicalKeyRows, bankKeys, drumComputerKeyHint } from './drumKeyboardBindings';
+import {
+  physicalKeyRows,
+  bankKeys,
+  drumComputerKeyHint,
+  drumKeyMap,
+  padKeys,
+} from './drumKeyboardBindings';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAppContext } from '../../context/AppContext';
+import { trimmedFrames } from '../../utils/loopEditing';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { useWebMidi } from '../../hooks/useWebMidi';
 import type { MidiEvent } from '../../utils/midi';
@@ -9,74 +16,9 @@ import { shouldIgnoreKeyboardKeyDown } from '../../utils/keyboardOwnership';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 import './DrumKeyboardDesign.css';
 
-// Drum key mapping for two octaves (matching legacy)
-const drumKeyMap = [
-  // Lower octave (octave 0)
-  {
-    // top row (offset like a real keyboard)
-    W: { label: 'KD2', idx: 1 }, // index 1 = sample 2
-    E: { label: 'SD2', idx: 3 }, // index 3 = sample 4
-    R: { label: 'CLP', idx: 5 }, // index 5 = sample 6
-    Y: { label: 'CH', idx: 8 }, // index 8 = sample 9
-    U: { label: 'OH', idx: 10 }, // index 10 = sample 11
-    // bottom row
-    A: { label: 'KD1', idx: 0 }, // index 0 = sample 1
-    S: { label: 'SD1', idx: 2 }, // index 2 = sample 3
-    D: { label: 'RIM', idx: 4 }, // index 4 = sample 5
-    F: { label: 'TB', idx: 6 }, // index 6 = sample 7
-    G: { label: 'SH', idx: 7 }, // index 7 = sample 8
-    H: { label: 'CL', idx: 9 }, // index 9 = sample 10
-    J: { label: 'CAB', idx: 11 }, // index 11 = sample 12
-  },
-  // Upper octave (octave 1)
-  {
-    // top row (offset like a real keyboard)
-    W: { label: 'RC', idx: 13 }, // index 13 = ride cymbal
-    E: { label: 'CC', idx: 15 }, // index 15 = crash cymbal
-    R: { label: 'COW', idx: 17 }, // index 17 = cowbell
-    Y: { label: 'LC', idx: 20 }, // index 20 = low conga
-    U: { label: 'HC', idx: 22 }, // index 22 = hi-conga
-    // bottom row
-    A: { label: 'LT1', idx: 12 }, // index 12 = low tom
-    S: { label: 'MT', idx: 14 }, // index 14 = mid-tom
-    D: { label: 'HT', idx: 16 }, // index 16 = hi-tom
-    F: { label: 'TRI', idx: 18 }, // index 18 = triangle
-    G: { label: 'LT2', idx: 19 }, // index 19 = low tom alt
-    H: { label: 'WS', idx: 21 }, // index 21 = wood stick
-    J: { label: 'GUI', idx: 23 }, // index 23 = guiro
-  },
-];
-
 const drumIndexByMidiNote: Record<number, number> = Object.fromEntries(
   Array.from({ length: 24 }, (_, index) => [53 + index, index]),
 );
-const keyByDrumIndex = [
-  'A',
-  'W',
-  'S',
-  'E',
-  'D',
-  'R',
-  'F',
-  'G',
-  'Y',
-  'H',
-  'U',
-  'J',
-  'A',
-  'W',
-  'S',
-  'E',
-  'D',
-  'R',
-  'F',
-  'G',
-  'Y',
-  'H',
-  'U',
-  'J',
-];
-
 const audioExtension = /\.(wav|aiff?|mp3|m4a|ogg|flac)$/i;
 
 // Organize mode label mapping
@@ -105,49 +47,14 @@ const designCapPairs = [
 const designUpperPositions = [74, 166, 258, 442, 534, 718, 810, 902, 1086, 1178];
 const capAsset = (file: string) => `/assets/drum-design/keyboard/${file}`;
 
-// Short labels for keyboard: "LO1"-"LO14", "UP1"-"UP10"
-const getOrganizeModeLabel = (idx: number): string => {
-  const lowerPos = lowerIndices.indexOf(idx);
-  if (lowerPos !== -1) {
-    return `LO${lowerPos + 1}`;
-  }
-
-  const upperPos = upperIndices.indexOf(idx);
-  if (upperPos !== -1) {
-    return `UP${upperPos + 1}`;
-  }
-
-  return `${idx + 1}`; // Fallback
-};
-
-// Full labels for sample table: "lower 1"-"lower 14", "upper 1"-"upper 10"
-const getOrganizeModeLabelFull = (idx: number): string => {
-  const lowerPos = lowerIndices.indexOf(idx);
-  if (lowerPos !== -1) {
-    return `lower ${lowerPos + 1}`;
-  }
-
-  const upperPos = upperIndices.indexOf(idx);
-  if (upperPos !== -1) {
-    return `upper ${upperPos + 1}`;
-  }
-
-  return `${idx + 1}`; // Fallback
-};
-
-// Export for use in sample table
-export { getOrganizeModeLabel, getOrganizeModeLabelFull };
-
 interface DrumKeyboardProps {
   hidden?: boolean;
   onFileUpload?: (index: number, file: File) => void;
   selectedMidiChannel?: number;
   midiState?: WebMidiState;
   onMidiEventExternal?: WebMidiHookReturn['onMidiEvent'];
-  isOrganizeMode?: boolean;
   selectedSampleIndex?: number | null;
   onSelectSample?: (index: number) => void;
-  onPlaySample?: (index: number) => void;
 }
 
 export function DrumKeyboard({
@@ -156,10 +63,8 @@ export function DrumKeyboard({
   selectedMidiChannel,
   midiState: externalMidiState,
   onMidiEventExternal,
-  isOrganizeMode = false,
   selectedSampleIndex = null,
   onSelectSample,
-  onPlaySample,
 }: DrumKeyboardProps = {}) {
   const { state } = useAppContext();
   const [currentOctave, setCurrentOctave] = useState(0);
@@ -204,7 +109,8 @@ export function DrumKeyboard({
   }, [pointerActivations, heldPointers]);
   const [pendingUploadIndex, setPendingUploadIndex] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
-  const { play } = useAudioPlayer();
+  const { play, stopCurrentPlayback } = useAudioPlayer();
+  useEffect(() => stopCurrentPlayback, [hidden, stopCurrentPlayback]);
   const internalWebMidi = useWebMidi();
   const onMidiEvent = onMidiEventExternal ?? internalWebMidi.onMidiEvent;
   const midiState = externalMidiState ?? internalWebMidi.state;
@@ -240,16 +146,8 @@ export function DrumKeyboard({
         return;
       }
       try {
-        onPlaySample?.(index);
         await play(sample.audioBuffer, {
-          inFrame:
-            sample.inPoint !== undefined
-              ? Math.floor(sample.inPoint * sample.audioBuffer.sampleRate)
-              : 0,
-          outFrame:
-            sample.outPoint !== undefined
-              ? Math.floor(sample.outPoint * sample.audioBuffer.sampleRate)
-              : sample.audioBuffer.length,
+          ...trimmedFrames(sample.audioBuffer, sample),
           playbackRate: Math.pow(2, (sample.transpose || 0) / 12),
           gain: sample.gain || 0,
           pan: sample.pan || 0,
@@ -259,7 +157,7 @@ export function DrumKeyboard({
         console.error('Error playing sample:', error);
       }
     },
-    [onPlaySample, play, state.drumSamples],
+    [play, state.drumSamples],
   );
 
   const moveSelectionWithArrow = (index: number, key: string) => {
@@ -280,6 +178,15 @@ export function DrumKeyboard({
     });
     return true;
   };
+
+  // A small screen has one bank in view: the one of the pad that was chosen, by whomever, and again
+  // when a sound comes onto that pad.
+  const selectedAudio =
+    selectedSampleIndex === null ? null : state.drumSamples[selectedSampleIndex]?.audioBuffer;
+  useEffect(() => {
+    if (isMobile && selectedSampleIndex !== null && selectedSampleIndex < 24)
+      setCurrentOctave(selectedSampleIndex >= 12 ? 1 : 0);
+  }, [isMobile, selectedSampleIndex, selectedAudio]);
 
   useEffect(() => {
     const target = pendingArrowFocus.current;
@@ -396,7 +303,7 @@ export function DrumKeyboard({
           }
           playSample(drumIndex);
           // Add visual feedback by finding the key character and octave
-          const keyChar = keyByDrumIndex[drumIndex] ?? null;
+          const keyChar = padKeys[drumIndex % padKeys.length];
           if (keyChar) {
             const keyOctave = isUpperOctave ? 1 : 0;
             setPressedKeys((prev) => new Set([...prev, `${keyChar}:${keyOctave}`]));
@@ -408,7 +315,7 @@ export function DrumKeyboard({
         const note = event.note;
         const drumIndex = drumIndexByMidiNote[note] ?? null;
         if (drumIndex !== null) {
-          const keyChar = keyByDrumIndex[drumIndex] ?? null;
+          const keyChar = padKeys[drumIndex % padKeys.length];
           if (keyChar) {
             const keyOctave = drumIndex >= 12 ? 1 : 0;
             setPressedKeys((prev) => {
@@ -484,11 +391,7 @@ export function DrumKeyboard({
       isSelected && !(isMobile && row === 'lower') ? 'SELECTED' : isActive ? 'LOADED' : 'EMPTY';
     // Repeated EMPTY labels are hidden visually; the text stays in the pad's accessible description.
     const statusId = mapping ? `drum-key-status-${mapping.idx}-${octave}` : undefined;
-    const slotLabel = mapping
-      ? isOrganizeMode
-        ? getOrganizeModeLabel(mapping.idx)
-        : mapping.label
-      : '—';
+    const slotLabel = mapping?.label ?? '—';
     // The loaded sound's own name leads; the pad number and slot abbreviation follow it.
     // Phone upper pads are 48px circles; their sound name stays in the accessible name and the editor heading.
     const soundName =

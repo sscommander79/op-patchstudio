@@ -1,3 +1,13 @@
+import {
+  FadeWatch,
+  LISTENING,
+  QuietWait,
+  RecentPeaks,
+  type FadeRequest,
+  type QuietRequest,
+  type QuietResult,
+} from './listening';
+
 export type CaptureMode = 'manual' | 'sound';
 export type CaptureState =
   | 'monitoring'
@@ -7,7 +17,14 @@ export type CaptureState =
   | 'stopped'
   | 'closed'
   | 'error';
-export type CompletionReason = 'silence' | 'length' | 'manual';
+/**
+ * 'fade' and 'tail' end an automatic take after note-off: the sound faded, or it was still
+ * going when the longest allowed tail was used up.
+ */
+export type CompletionReason = 'silence' | 'length' | 'manual' | 'fade' | 'tail';
+
+/** 20 seconds of recording, plus the time that late page timers may add to an automatic take. */
+const LONGEST_CAPTURE_SECONDS = 20 + LISTENING.takeOverheadSeconds;
 
 export interface CaptureOptions {
   mode: CaptureMode;
@@ -41,13 +58,33 @@ export interface CompletedTakeFrames {
   frames: number;
   preRollFrames: number;
   reason: CompletionReason;
+  /** How many of the frames were recorded before the note was played, if that was marked. */
+  framesBeforeNote?: number;
+  /** How many of the frames were recorded before the note was released, if that was marked. */
+  framesBeforeRelease?: number;
   channels: Float32Array[];
+}
+
+/** A manual capture that ran to its end but only ever received digital zeros. */
+export interface CompletedSilence {
+  startFrame: number;
+  endFrame: number;
+  frames: number;
+  reason: CompletionReason;
 }
 
 export interface CaptureProcessResult {
   takes: CompletedTakeFrames[];
+  /** Set once, when a manual capture completes without a single nonzero sample. */
+  silence?: CompletedSilence;
+  /** Set once, when a wait for quiet ends. */
+  quiet?: QuietResult;
+  /** Set once per manual capture, with its first recorded block: how many frames it has so far. */
+  recordingFrames?: number;
   meter?: { frame: number; peaks: number[]; recordedFrames: number };
   state: CaptureState;
+  /** The clock jumped while nothing was recorded, so the listening began again with this block. */
+  restarted?: boolean;
 }
 
 function bounded(
@@ -79,7 +116,7 @@ export function validateCaptureOptions(options: CaptureOptions): ValidatedCaptur
   const preRollSeconds = bounded(options.preRollSeconds, 0.25, 0, 2, 'Pre-roll');
   const silenceSeconds = bounded(options.silenceSeconds, 0.5, 0.1, 5, 'Silence stop');
   const rearmSeconds = bounded(options.rearmSeconds, 0.25, 0.1, 2, 'Re-arm quiet time');
-  const maxSeconds = bounded(options.maxSeconds, 20, 1, 20, 'Maximum take');
+  const maxSeconds = bounded(options.maxSeconds, 20, 1, LONGEST_CAPTURE_SECONDS, 'Maximum take');
   if (preRollSeconds >= maxSeconds)
     throw new RangeError('Pre-roll must be shorter than the maximum take');
   const roundedPositive = (seconds: number) =>
@@ -103,6 +140,10 @@ export function validateCaptureOptions(options: CaptureOptions): ValidatedCaptur
   };
 }
 
+/** What is told when a part of the sound is missing where it counts. */
+export const CAPTURE_INTERRUPTED =
+  'Audio capture was interrupted. Re-enable the input to continue.';
+
 /** Pure, allocation-bounded sample-clock capture state machine used by the worklet and unit fixtures. */
 export class CaptureCore {
   readonly options: ValidatedCaptureOptions;
@@ -115,13 +156,31 @@ export class CaptureCore {
   private ringWrite = 0;
   private ringLength = 0;
   private expectedFrame: number | null = null;
+  /** First frame since the input was opened or, while idle, came back. */
+  private inputStart = 0;
   private activeStart = 0;
   private activeLength = 0;
   private activePreRoll = 0;
   private activeNonzero = false;
+  private announceStart = false;
   private quietFrames = 0;
   private rearmQuietFrames = 0;
   private lastTakeEnd = 0;
+  private silence?: CompletedSilence;
+  /** Loudest sample of the note: of the whole take, or from its mark on. */
+  private activePeak = 0;
+  private framesBeforeNote?: number;
+  private framesBeforeRelease?: number;
+  private quietWait?: QuietWait;
+  /** Only for more than one channel. */
+  private recentPeaks?: RecentPeaks;
+  private inputStartFrames = 0;
+  /** True once the input was interrupted during the present wait for quiet. */
+  private listeningAgain = false;
+  /** True once a wait for quiet has ended, and false when too much input was missing after that. */
+  private quietHolds?: boolean;
+  private missingSinceQuiet = 0;
+  private fadeWatch?: FadeWatch;
   private meterOutstanding = false;
 
   constructor(options: CaptureOptions) {
@@ -155,7 +214,45 @@ export class CaptureCore {
     if (this.state === 'recording') throw new Error('A take is already recording');
     if (this.state === 'closed' || this.state === 'error')
       throw new Error('Capture is not available');
+    if (this.quietHolds === false)
+      throw new Error(
+        'The audio input was interrupted just before the note, so the note was not played. Check the audio input, then retry.',
+      );
     this.beginTake(this.expectedFrame ?? 0, false);
+  }
+
+  /** Listens without recording. The result arrives with the block that settles or outlasts it. */
+  awaitQuiet(request: QuietRequest) {
+    if (this.state !== 'monitoring')
+      throw new Error('Waiting for quiet is only possible while monitoring');
+    this.quietWait = new QuietWait(request, this.options.sampleRate);
+    this.recentPeaks =
+      this.options.channels > 1
+        ? new RecentPeaks(request.windowSeconds, this.options.sampleRate)
+        : undefined;
+    this.quietHolds = undefined;
+    this.listeningAgain = false;
+    this.inputStartFrames =
+      (request.inputStartSeconds ?? LISTENING.inputStartSeconds) * this.options.sampleRate;
+  }
+
+  /** What is recorded from here on may be the note; what came before cannot be. */
+  markNote() {
+    if (this.state !== 'recording') return;
+    this.framesBeforeNote = this.activeLength;
+    this.activePeak = 0;
+  }
+
+  /** What is recorded from here on comes after the note was released. */
+  markRelease() {
+    if (this.state === 'recording') this.framesBeforeRelease = this.activeLength;
+  }
+
+  /** The note was released. From the next frame on, ends the current take when it fades or its tail runs out. */
+  finishWhenFaded(request: FadeRequest) {
+    if (this.state !== 'recording') return;
+    this.markRelease();
+    this.fadeWatch = new FadeWatch(request, this.options.sampleRate, this.activePeak);
   }
 
   acknowledgeTake(replacement?: Float32Array[]) {
@@ -179,12 +276,18 @@ export class CaptureCore {
     this.meterOutstanding = false;
   }
 
-  invalidateMonitoringTimeline() {
+  /** `missingSeconds` is how much of the input never came, for as far as that is known. */
+  invalidateMonitoringTimeline(missingSeconds = Infinity) {
     if (this.state !== 'monitoring')
       throw new Error('Only idle monitoring can discard an input timeline');
     this.expectedFrame = null;
     this.ringWrite = 0;
     this.ringLength = 0;
+    this.quietWait?.interrupt();
+    this.listeningAgain = true;
+    this.missingSinceQuiet += missingSeconds;
+    if (this.quietHolds && this.missingSinceQuiet > LISTENING.clockGapSeconds)
+      this.quietHolds = false;
   }
 
   process(channels: readonly Float32Array[], firstFrame: number): CaptureProcessResult {
@@ -198,18 +301,22 @@ export class CaptureCore {
     }
     if (!Number.isSafeInteger(firstFrame) || firstFrame < 0)
       throw new Error('Invalid capture frame');
-    if (this.expectedFrame !== null && firstFrame !== this.expectedFrame)
-      throw new Error(
-        `Capture frame discontinuity: expected ${this.expectedFrame}, received ${firstFrame}`,
-      );
+    const jumped = this.expectedFrame !== null && firstFrame !== this.expectedFrame;
+    if (jumped && this.state !== 'monitoring')
+      throw new Error(CAPTURE_INTERRUPTED, {
+        cause: `Frame discontinuity: expected ${this.expectedFrame}, received ${firstFrame}`,
+      });
+    // Some clocks jump just after the input was opened. Nothing is recorded yet, so nothing is lost.
+    if (jumped) this.invalidateMonitoringTimeline();
     const length = channels[0]?.length ?? 0;
     if (length === 0) return { takes: [], state: this.state };
     if (this.expectedFrame === null) {
-      this.expectedFrame = firstFrame;
+      this.expectedFrame = this.inputStart = firstFrame;
       if (this.state === 'recording' && this.activeLength === 0) this.activeStart = firstFrame;
     }
     const peaks = channels.map(() => 0);
     const takes: CompletedTakeFrames[] = [];
+    let quiet: QuietResult | undefined;
     for (let offset = 0; offset < length; offset += 1) {
       const frame = firstFrame + offset;
       let peak = 0;
@@ -237,6 +344,18 @@ export class CaptureCore {
         else this.rearmQuietFrames = 0;
         if (!this.pendingTake && this.rearmQuietFrames >= this.options.rearmFrames)
           this.state = 'armed';
+      } else if (this.quietWait) {
+        if (frame - this.inputStart >= this.inputStartFrames) {
+          this.recentPeaks?.push(channels, offset);
+          quiet = this.quietWait.push(peak);
+          // The time before the first listening is known to the caller, and not a disturbance.
+        } else if (this.listeningAgain) quiet = this.quietWait.skip();
+        if (quiet) {
+          if (quiet.settled && this.recentPeaks) quiet.levels = this.recentPeaks.levels();
+          this.quietWait = undefined;
+          this.quietHolds = true;
+          this.missingSinceQuiet = 0;
+        }
       }
     }
     this.expectedFrame = firstFrame + length;
@@ -248,17 +367,29 @@ export class CaptureCore {
           recordedFrames: this.state === 'recording' ? this.activeLength : 0,
         };
     if (meter) this.meterOutstanding = true;
-    return { takes, meter, state: this.state };
+    const recordingFrames =
+      this.announceStart && this.activeLength > 0 ? this.activeLength : undefined;
+    if (recordingFrames) this.announceStart = false;
+    const silence = this.takeSilence();
+    return {
+      takes,
+      silence,
+      quiet,
+      recordingFrames,
+      meter,
+      state: this.state,
+      restarted: jumped || undefined,
+    };
   }
 
   stop(): CaptureProcessResult {
     const takes: CompletedTakeFrames[] = [];
-    if (this.state === 'recording' && this.activeLength > 0 && this.activeNonzero) {
+    if (this.state === 'recording' && this.activeLength > 0) {
       const completed = this.complete('manual');
       if (completed) takes.push(completed);
     }
     this.state = 'stopped';
-    return { takes, state: this.state };
+    return { takes, silence: this.takeSilence(), state: this.state };
   }
 
   close() {
@@ -272,6 +403,10 @@ export class CaptureCore {
       throw new Error('No take buffer credit is available');
     this.activeLength = 0;
     this.activeNonzero = false;
+    this.announceStart = this.options.mode === 'manual';
+    this.activePeak = 0;
+    this.framesBeforeNote = this.framesBeforeRelease = undefined;
+    this.quietWait = this.fadeWatch = undefined;
     this.quietFrames = 0;
     let available = includePreRoll
       ? Math.min(this.ringLength, this.options.preRollFrames, onsetFrame - this.lastTakeEnd)
@@ -307,15 +442,30 @@ export class CaptureCore {
   private maybeComplete(peak: number) {
     if (peak < this.options.low) this.quietFrames += 1;
     else this.quietFrames = 0;
+    const ending = this.fadeWatch?.push(peak);
+    if (ending) return this.complete(ending);
+    this.activePeak = Math.max(this.activePeak, peak);
     if (this.activeLength >= this.options.maxFrames) return this.complete('length');
     if (this.options.mode === 'sound' && this.quietFrames >= this.options.silenceFrames)
       return this.complete('silence');
     return undefined;
   }
 
+  private takeSilence() {
+    const silence = this.silence;
+    this.silence = undefined;
+    return silence;
+  }
+
   private complete(reason: CompletionReason): CompletedTakeFrames | undefined {
     if (!this.activeNonzero && this.options.mode === 'manual') {
       this.lastTakeEnd = this.activeStart + this.activeLength;
+      this.silence = {
+        startFrame: this.activeStart,
+        endFrame: this.lastTakeEnd,
+        frames: this.activeLength,
+        reason,
+      };
       this.activeLength = 0;
       this.state = 'monitoring';
       return undefined;
@@ -327,6 +477,10 @@ export class CaptureCore {
       frames,
       preRollFrames: this.activePreRoll,
       reason,
+      ...(this.framesBeforeNote === undefined ? {} : { framesBeforeNote: this.framesBeforeNote }),
+      ...(this.framesBeforeRelease === undefined
+        ? {}
+        : { framesBeforeRelease: this.framesBeforeRelease }),
       // Ownership of these preallocated arrays is handed off whole. The receiver
       // materializes only [0, frames) and returns credit with a fresh buffer set.
       channels: this.active,

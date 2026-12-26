@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { appReducer, useAppContext, type MultisampleFile } from '../../context/AppContext';
+import {
+  appReducer,
+  useAppContext,
+  type AppAction,
+  type MultisampleFile,
+} from '../../context/AppContext';
 import {
   nearestFreeRoot,
   validateMultisampleZones,
   type RootResolution,
 } from '../../utils/multisampleZones';
+import { questionText } from '../../utils/removalQuestion';
 import { AccessibleDialog } from '../common/AccessibleDialog';
 import { MultisampleRootChoiceContext, type MultisampleLoad } from './MultisampleRootChoiceContext';
 
@@ -108,12 +114,34 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
       candidate,
       others,
       conflict,
+      occupants:
+        conflict?.reason === 'duplicate-root'
+          ? others.filter((_, place) => conflict.indices.includes(place))
+          : [],
       capacity: Boolean(intent.load && current.multisampleFiles.length >= 24),
+    };
+  };
+  /** What this answer does with an intent, as it was looked at. */
+  const actionFor = (
+    { generation: projectGeneration, load, updates }: Intent,
+    { current, index, occupants }: ReturnType<typeof inspect>,
+    resolution?: RootResolution,
+  ): AppAction => {
+    const answer = { resolution, replaces: resolution === 'replace' ? occupants : undefined };
+    if (load)
+      return { type: 'LOAD_MULTISAMPLE_FILE', payload: { ...load, ...answer }, projectGeneration };
+    const target = current.multisampleFiles[index],
+      expected = target.isLoaded ? target : undefined;
+    return {
+      type: 'UPDATE_MULTISAMPLE_FILE',
+      payload: { index, updates: updates!, expected, ...answer },
+      projectGeneration,
     };
   };
   const commit = (intent: Intent, resolution?: RootResolution) => {
     if (consumed.current.has(intent) || !intent.ready) return;
-    const { current, index, candidate, conflict, capacity } = inspect(intent);
+    const details = inspect(intent),
+      { current, candidate, conflict, capacity } = details;
     if (resolution === 'cancel') {
       finish(intent);
       return;
@@ -129,13 +157,7 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
     if (conflict?.reason === 'invalid-root') return;
     if (conflict && !resolution) return;
     if (capacity && (resolution !== 'replace' || !conflict)) return;
-    if (intent.load)
-      dispatch({ type: 'LOAD_MULTISAMPLE_FILE', payload: { ...intent.load, resolution } });
-    else
-      dispatch({
-        type: 'UPDATE_MULTISAMPLE_FILE',
-        payload: { index, updates: intent.updates!, resolution },
-      });
+    dispatch(actionFor(intent, details, resolution));
     finish(intent);
   };
   const pending = queue[0];
@@ -147,8 +169,7 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
   }, [queue, state]);
   const value = useMemo(() => ({ request, requestLoad }), [request, requestLoad]);
   const invalid = details?.conflict?.reason === 'invalid-root';
-  const count =
-    details?.conflict?.reason === 'duplicate-root' ? details.conflict.indices.length - 1 : 0;
+  const count = details?.occupants.length ?? 0;
   const nearest =
     details?.candidate && !invalid && !details.capacity
       ? nearestFreeRoot(details.others, details.candidate.rootNote)
@@ -168,13 +189,21 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
           <p>{details.candidate.name}</p>
           <p role="alert">
             {invalid
-              ? 'This zone has an invalid root note. Edit the root to a whole MIDI value from 0 to 127.'
+              ? 'This recording has an invalid root note. Edit the root to a whole MIDI value from 0 to 127.'
               : count
                 ? `This key (MIDI ${details.candidate.rootNote}) is already assigned to ${count} included recording${count === 1 ? '' : 's'}. Replace ${count} recording${count === 1 ? '' : 's'} at this note, choose the nearest free key, or cancel.`
-                : 'The 24-zone limit is reached. Remove a zone before adding this file, or cancel.'}
+                : 'There are 24 recordings already, and no more fit. Remove one before adding this file, or cancel.'}
           </p>
+          {count > 0 && (
+            <p>
+              {questionText(details.current, {
+                message: `Replace removes ${details.occupants.map(({ name }) => `“${name}”`).join(' and ')}.`,
+                removes: actionFor(pending, details, 'replace'),
+              })}
+            </p>
+          )}
           {details.capacity && (
-            <p>The 24-zone limit is reached. Nearest free key cannot add another zone.</p>
+            <p>There are 24 recordings already. The nearest free key cannot add another one.</p>
           )}
           <div className="studio-action-row">
             <button

@@ -1,14 +1,21 @@
 import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
+import { nativeControlKeys } from './keyboard-policy';
 import {
+  downloadAdvanced,
+  drumSource,
+  openDrumSources,
   expectDrumLoaded,
   expectMultisampleLoaded,
   gotoWorkspace,
   openAdvanced,
   openDrumAdvanced,
   openWorkspace,
-  projectAction,
+  chooseView,
+  openEditorAdvanced,
+  saveToLibrary,
+  instrumentSource,
 } from './workspace-actions';
 
 // Exhaustive surface gallery. Each journey walks connected screens and dialogs as a user would, asserts
@@ -150,7 +157,10 @@ async function expectPresentation(page: Page, appearance: Appearance, theme: The
   ).toBeChecked();
 }
 
-/** Wait on observable state rather than a fixed sleep: lazy surfaces loaded, fonts ready, finite animations done. */
+/**
+ * Wait on observable state rather than a fixed sleep: lazy surfaces loaded, fonts ready, finite animations done.
+ * In a closed fold-out they never begin, and Firefox lists them all the same.
+ */
 async function settle(page: Page) {
   await expect(page.getByText(/^Loading (workspace|feedback|support)…$/)).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -164,6 +174,7 @@ async function settle(page: Page) {
               .filter(
                 (animation) =>
                   animation.playState === 'running' &&
+                  (animation.effect as KeyframeEffect).target?.checkVisibility() &&
                   Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)),
               ).length,
         ),
@@ -177,7 +188,7 @@ async function clearTransientOverlays(page: Page) {
   if (await page.locator('[role="dialog"]').count()) return;
   for (const control of [
     page.getByRole('button', { name: /^Dismiss .+ notification$/ }),
-    page.getByRole('button', { name: /^(Later|Got it)$/ }),
+    page.getByRole('button', { name: 'Later', exact: true }),
     page.getByRole('button', { name: 'Dismiss', exact: true }),
   ])
     for (const item of await control.all()) if (await item.isVisible()) await item.click();
@@ -285,7 +296,7 @@ function surface(page: Page, folder: string, journey: string, softLayout = false
   };
 }
 
-const workspaceNav = (page: Page, name: 'Overview' | 'Library' | 'Transfer') =>
+const workspaceNav = (page: Page, name: 'Overview' | 'Library' | 'Copy to OP-XY') =>
   page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name, exact: true });
 const instrumentName = (page: Page) =>
   page
@@ -320,40 +331,14 @@ async function loadDemoKit(page: Page, name: string) {
   await instrumentName(page).blur();
 }
 
-const sources = [
-  {
-    title: 'One audio file',
-    action: 'Add audio file',
-    needs: 'An audio recording and the note it was played on.',
-  },
-  {
-    title: 'A set of recorded notes',
-    action: 'Add recorded notes',
-    needs: 'Audio files from your own recordings or a compatible sample pack.',
-  },
-  {
-    title: 'A software instrument',
-    action: 'Connect and check sound',
-    needs: 'Your instrument open in music software',
-  },
-  {
-    title: 'A hardware instrument',
-    action: 'Connect and check sound',
-    needs: 'Your synth, a MIDI output to it and an audio input from it.',
-  },
-] as const;
+const sources = ['Audio files', 'Record an instrument', 'Record one sound'] as const;
 
 async function shellJourney(page: Page, s: Surface) {
   await page.goto('/');
   await expect(
     page.getByRole('heading', { level: 1, name: 'What are you working on?' }),
   ).toBeVisible();
-  for (const module of [
-    'Make a playable instrument',
-    'Record a drum sound',
-    'Build a drum kit',
-    'Record OP-XY tracks',
-  ])
+  for (const module of ['Drum kit', 'Playable instrument', 'OP-XY tracks'])
     await expect(page.getByRole('heading', { level: 2, name: module, exact: true })).toBeVisible();
   await s.capture('overview');
 
@@ -363,37 +348,18 @@ async function shellJourney(page: Page, s: Surface) {
   await tracks.getByRole('button', { name: 'Close', exact: true }).first().click();
   await expect(tracks).toBeHidden();
 
-  await page.getByRole('button', { name: 'Setup guide: build a drum kit', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Build your kit' })).toBeVisible();
-  await s.capture('drum-setup-guide');
-  await page.getByRole('button', { name: '← Back', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'What would you like to make?' }),
-  ).toBeVisible();
-  await s.capture('guided-create');
-
-  await workspaceNav(page, 'Overview').click();
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Where will your sound come from?' }),
   ).toBeVisible();
-  for (const source of sources) {
-    const card = page.getByRole('button', { name: new RegExp(`^${source.title}`) });
-    await card.click();
-    await expect(card).toHaveAttribute('aria-pressed', 'true');
-    const steps = page.getByRole('region', { name: `${source.title} steps` });
-    await expect(steps).toContainText(source.needs);
-    await expect(steps.getByRole('listitem')).toHaveCount(3);
-    await expect(page.getByRole('button', { name: source.action, exact: true })).toBeVisible();
-    await s.capture(`source-${source.title.toLowerCase().replace(/[^a-z]+/g, '-')}`);
-  }
+  for (const source of sources) await expect(instrumentSource(page, source)).toBeVisible();
+  await s.capture('instrument-sources');
 
-  // Help opens over the chosen source and must hand the same choice back.
-  const hardware = page.getByRole('button', { name: /^A hardware instrument/ });
+  // Help opens over the sources and goes back to them.
   await page.getByRole('button', { name: 'Help', exact: true }).click();
   const help = page.getByRole('dialog', { name: 'Help' });
-  await expect(help.getByRole('heading', { level: 3, name: 'Choose a task' })).toBeVisible();
-  await s.captureDialog('help-topic', help, ['Close Help', 'Return to my task']);
+  await expect(help.getByRole('heading', { level: 3, name: 'Playable instruments' })).toBeVisible();
+  await s.captureDialog('help-topic', help, ['Close Help']);
   await help
     .getByRole('navigation', { name: 'Help topics' })
     .getByRole('button', { name: 'Hardware synth connections', exact: true })
@@ -417,41 +383,29 @@ async function shellJourney(page: Page, s: Surface) {
   await expect(
     help.getByRole('heading', { level: 3, name: 'Hardware synth connections' }),
   ).toBeVisible();
-  await help.getByRole('button', { name: 'Return to my task', exact: true }).click();
+  await help.getByRole('button', { name: 'Close Help', exact: true }).click();
   await expect(help).toBeHidden();
-  await expect(hardware).toHaveAttribute('aria-pressed', 'true');
+  await expect(instrumentSource(page, 'Audio files')).toBeVisible();
 
-  await workspaceNav(page, 'Transfer').click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Back up and transfer' })).toBeVisible();
-  const choice = page.getByLabel('Instrument to save or download');
-  await choice.selectOption('multisample');
-  await instrumentName(page).fill('Gallery keys');
-  await expect(page.getByText('Playable instrument — Gallery keys')).toBeVisible();
-  for (const action of [
-    'Back up project',
-    'Open project',
-    'Save to library',
-    'Download OP-XY preset',
-  ])
-    await expect(
-      page
-        .getByRole('region', { name: 'Instrument project controls' })
-        .getByRole('button', { name: action, exact: true })
-        .first(),
-    ).toBeVisible();
+  await workspaceNav(page, 'Copy to OP-XY').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Copy to OP-XY' })).toBeVisible();
+  for (const action of ['Back up project', 'Open project'])
+    await expect(page.getByRole('button', { name: action, exact: true })).toBeVisible();
   await expect(
-    page.getByText('The app cannot confirm that you copied or played it on your OP-XY.'),
+    page.getByText(/this app cannot copy to the OP-XY, and cannot check that it worked/),
   ).toBeVisible();
   await s.capture('transfer');
 
+  // A typed name survives a trip through the other pages.
+  await openWorkspace(page, 'multisample');
+  await instrumentName(page).fill('Gallery keys');
+  await instrumentName(page).blur();
   await workspaceNav(page, 'Overview').click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'What are you working on?' }),
   ).toBeVisible();
-
-  // The transfer choice and the typed name survive a trip through another workspace.
-  await workspaceNav(page, 'Transfer').click();
-  await expect(choice).toHaveValue('multisample');
+  await workspaceNav(page, 'Copy to OP-XY').click();
+  await openWorkspace(page, 'multisample');
   await expect(instrumentName(page)).toHaveValue('Gallery keys');
 }
 
@@ -494,31 +448,26 @@ async function drumJourney(page: Page, s: Surface) {
   await bulk.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(bulk).toBeHidden();
 
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Add sounds$/ })
-    .click();
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
-  await s.captureDialog('drum-record-takes-no-device', recorder, ['Close']);
+  await openDrumSources(page);
+  await s.capture('drum-sources');
+  await drumSource(page, 'Record a whole kit').click();
+  const recorder = page.getByRole('dialog', { name: 'Record a whole kit', exact: true });
+  await s.captureDialog('drum-record-kit-no-device', recorder, ['Close']);
   await recorder.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(recorder).toBeHidden();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
+  await page.getByRole('button', { name: 'Back to the kit →', exact: true }).click();
 
   await page
     .getByRole('region', { name: 'Instrument project controls' })
-    .getByRole('button', { name: 'Download OP-XY preset', exact: true })
+    .getByRole('button', { name: 'Download for OP-XY', exact: true })
     .click();
-  const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-  await expect(preflight.getByLabel('Instrument name', { exact: true })).toHaveValue('Gallery kit');
-  await expect(preflight).toContainText('10 mapped samples');
-  await s.captureDialog('drum-export-preflight', preflight, ['Close', 'Download OP-XY preset']);
-  await preflight.getByText('File naming and format', { exact: true }).click();
+  const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await expect(preflight.getByLabel('Name', { exact: true })).toHaveValue('Gallery kit');
+  await expect(preflight).toContainText('10 sounds, about');
+  await s.captureDialog('drum-export-preflight', preflight, ['Close', 'Download for OP-XY']);
+  await downloadAdvanced(preflight).click();
   await expect(preflight.getByLabel('Audio format')).toBeVisible();
-  await s.captureDialog('drum-export-format', preflight, ['Close', 'Download OP-XY preset']);
+  await s.captureDialog('drum-export-format', preflight, ['Close', 'Download for OP-XY']);
   await preflight.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(preflight).toBeHidden();
 
@@ -539,12 +488,11 @@ async function drumJourney(page: Page, s: Surface) {
 async function multisampleJourney(page: Page, s: Surface) {
   await gotoWorkspace(page, 'multisample');
   await expectMultisampleLoaded(page, 0);
-  const editor = page.getByRole('region', { name: 'Focused multisample editor' });
-  await expect(
-    editor.getByRole('heading', { name: 'Add samples to your instrument' }),
-  ).toBeVisible();
+  const editor = page.getByRole('region', { name: 'Chosen recording' });
+  await expect(editor.getByRole('heading', { name: 'No recordings yet' })).toBeVisible();
   await s.capture('multisample-empty-focus');
   const view = (name: 'Focus' | 'Table') => page.getByRole('button', { name, exact: true });
+  await openEditorAdvanced(page);
   await view('Table').click();
   await expect(view('Table')).toHaveAttribute('aria-pressed', 'true');
   await s.capture('multisample-empty-table');
@@ -554,21 +502,20 @@ async function multisampleJourney(page: Page, s: Surface) {
   await applyAudioImport(page);
   await expectMultisampleLoaded(page, 1);
   await expect(editor).toContainText('gallery-C4.wav');
-  await expect(page.getByRole('complementary', { name: 'Multisampling guide' })).toBeVisible();
   await instrumentName(page).fill('Gallery keys');
   await instrumentName(page).blur();
   await s.capture('multisample-loaded-focus');
 
-  const suggestions = page.getByRole('region', { name: 'Marker suggestions' });
-  await suggestions.getByRole('button', { name: 'Analyze sound', exact: true }).click();
+  const suggestions = page.getByRole('region', { name: 'Suggested start, end and loop' });
+  await suggestions
+    .getByRole('button', { name: 'Suggest start, end and loop', exact: true })
+    .click();
   await expect(suggestions.getByRole('status')).toContainText(/Trim:|No safe trim suggested\./);
   await s.capture('multisample-loop-suggestion');
-  await suggestions.getByRole('button', { name: 'Discard suggestion', exact: true }).click();
+  await suggestions.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(suggestions.getByRole('status')).toHaveCount(0);
 
-  const zoomButton = editor
-    .getByRole('button', { name: 'Zoom and edit waveform', exact: true })
-    .last();
+  const zoomButton = editor.getByRole('button', { name: 'Trim', exact: true });
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   await zoomButton.click();
   const loopStart = zoom.getByLabel('Loop start frames');
@@ -597,22 +544,17 @@ async function multisampleJourney(page: Page, s: Surface) {
 
   await page
     .getByRole('region', { name: 'Instrument project controls' })
-    .getByRole('button', { name: 'Download OP-XY preset', exact: true })
+    .getByRole('button', { name: 'Download for OP-XY', exact: true })
     .click();
-  const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-  await expect(preflight.getByLabel('Instrument name', { exact: true })).toHaveValue(
-    'Gallery keys',
-  );
-  await expect(preflight).toContainText('1 mapped sample');
-  await s.captureDialog('multisample-export-preflight', preflight, [
-    'Close',
-    'Download OP-XY preset',
-  ]);
+  const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await expect(preflight.getByLabel('Name', { exact: true })).toHaveValue('Gallery keys');
+  await expect(preflight).toContainText('1 sound, about');
+  await s.captureDialog('multisample-export-preflight', preflight, ['Close', 'Download for OP-XY']);
   await preflight.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(preflight).toBeHidden();
 
   await workspaceNav(page, 'Overview').click();
-  await expect(page.getByText('1 / 24 zones loaded', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 / 24 recordings', { exact: true })).toBeVisible();
   await s.capture('overview-with-instrument');
   await openWorkspace(page, 'multisample');
   await expectMultisampleLoaded(page, 1);
@@ -629,7 +571,7 @@ async function libraryJourney(page: Page, s: Surface, guard: Guard) {
   await page.getByRole('button', { name: 'Build a drum kit', exact: true }).click();
   await expectDrumLoaded(page, 0);
   await loadDemoKit(page, 'Gallery kit');
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Gallery kit” to the library in this browser.', { exact: true }),
   ).toBeVisible();
@@ -835,22 +777,22 @@ for (const width of [390, 1440] as const) {
     // Record this as a text-size simulation and require a real increase, not browser zoom equivalence.
     expect(await fontSize(), 'page text responds to the larger root font').toBeGreaterThan(before);
     await s.capture('overview');
-    for (const action of ['Choose a source', 'Record a sound', 'Open kit', 'Record OP-XY tracks']) {
+    for (const action of ['Open kit', 'Choose a source', 'Record OP-XY tracks']) {
       const control = page.getByRole('button', { name: action, exact: true });
       await control.scrollIntoViewIfNeeded();
       await expect(control).toBeInViewport({ ratio: 0.9 });
     }
 
     await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Add audio file', exact: true })).toBeVisible();
+    await expect(instrumentSource(page, 'Audio files')).toBeVisible();
     await s.capture('choose-source');
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     const help = page.getByRole('dialog', { name: 'Help' });
-    await s.captureDialog('help', help, ['Close Help', 'Return to my task']);
+    await s.captureDialog('help', help, ['Close Help']);
     await help.getByRole('button', { name: 'Close Help', exact: true }).click();
     await expect(help).toBeHidden();
 
-    await page.getByRole('button', { name: 'Open instrument editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Open the empty instrument →' }).click();
     await expectMultisampleLoaded(page, 0);
     await s.capture('multisample-empty');
 
@@ -885,15 +827,15 @@ for (const width of [390, 1440] as const) {
         );
       }),
     ).toBeGreaterThan(20);
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await chooseView(page, 'Table');
     await expect(page.getByTitle('settings', { exact: true }).first()).toBeVisible();
     await s.capture('drum-demo-table');
     await page
       .getByRole('region', { name: 'Instrument project controls' })
-      .getByRole('button', { name: 'Download OP-XY preset', exact: true })
+      .getByRole('button', { name: 'Download for OP-XY', exact: true })
       .click();
-    const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-    await s.captureDialog('export-preflight', preflight, ['Close', 'Download OP-XY preset']);
+    const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+    await s.captureDialog('export-preflight', preflight, ['Close', 'Download for OP-XY']);
     await preflight.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(preflight).toBeHidden();
     await expectDrumLoaded(page, 10);
@@ -901,10 +843,8 @@ for (const width of [390, 1440] as const) {
     await workspaceNav(page, 'Library').click();
     await expect(page.getByText('No saved presets yet', { exact: true })).toBeVisible();
     await s.capture('library-empty');
-    await workspaceNav(page, 'Transfer').click();
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Back up and transfer' }),
-    ).toBeVisible();
+    await workspaceNav(page, 'Copy to OP-XY').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Copy to OP-XY' })).toBeVisible();
     await s.capture('transfer');
   });
 }
@@ -917,16 +857,20 @@ test.describe('keyboard', () => {
     for (const key of ['Tab', 'Shift+Tab'])
       for (let press = 0; press < presses; press++) {
         await page.keyboard.press(key);
-        expect(
-          await focusInside(dialog),
-          `${key} press ${press + 1} keeps focus inside the dialog`,
-        ).toBe(true);
+        // Safari leaves out buttons with these keys, and the dialog takes the focus back at once.
+        await expect
+          .poll(() => focusInside(dialog), {
+            message: `${key} press ${press + 1} keeps focus inside the dialog`,
+            timeout: 1_000,
+          })
+          .toBe(true);
       }
   }
 
   test('1440px: header order, workspace heading focus, and Help traps then returns focus', async ({
     page,
   }) => {
+    const { forward, backward } = await nativeControlKeys(page.context());
     await present(page, 1440, 'field', 'light');
     await page.goto('/');
     await expect(
@@ -935,7 +879,7 @@ test.describe('keyboard', () => {
     // The heading is focused after the header, so the header is walked backwards.
     const order: string[] = [];
     for (let press = 0; press < 10; press++) {
-      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(backward);
       order.push(
         await page.evaluate(() => {
           const element = document.activeElement;
@@ -943,7 +887,7 @@ test.describe('keyboard', () => {
         }),
       );
     }
-    const positions = ['Help', 'Transfer', 'Library', 'Overview'].map((name) =>
+    const positions = ['Help', 'Copy to OP-XY', 'Library', 'Overview'].map((name) =>
       order.indexOf(name),
     );
     expect(
@@ -965,11 +909,12 @@ test.describe('keyboard', () => {
     const help = page.getByRole('dialog', { name: 'Help' });
     const close = help.getByRole('button', { name: 'Close Help', exact: true });
     await expect(close).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press(backward);
+    // The last control is the last topic of the list, before the text of the guide.
     await expect(
-      help.getByRole('button', { name: 'Return to my task', exact: true }).last(),
+      help.getByRole('navigation', { name: 'Help topics' }).getByRole('button').last(),
     ).toBeFocused();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(forward);
     await expect(close).toBeFocused();
     await expectFocusTrapped(page, help);
     await page.screenshot({ path: await evidenceFile('keyboard/help-focus-trapped-1440.png') });
@@ -988,10 +933,10 @@ test.describe('keyboard', () => {
 
     const exportButton = page
       .getByRole('region', { name: 'Instrument project controls' })
-      .getByRole('button', { name: 'Download OP-XY preset', exact: true });
+      .getByRole('button', { name: 'Download for OP-XY', exact: true });
     await exportButton.focus();
     await page.keyboard.press('Enter');
-    const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+    const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
     await expect(preflight).toBeVisible();
     await expectFocusTrapped(page, preflight);
     await page.screenshot({ path: await evidenceFile('keyboard/export-focus-trapped-1440.png') });
@@ -1015,8 +960,7 @@ test.describe('keyboard', () => {
       title = editor.getByRole('heading', { level: 2 });
     await expect(editor.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
     const sound = await title.textContent();
-    await editor.getByRole('button', { name: 'Organize →', exact: true }).click();
-    const clear = editor.getByRole('button', { name: 'Remove', exact: true });
+    const clear = editor.getByRole('button', { name: 'Remove →', exact: true });
     await clear.focus();
     await page.keyboard.press('Enter');
     const cancel = page.getByRole('button', { name: 'cancel', exact: true });
@@ -1032,10 +976,11 @@ test.describe('keyboard', () => {
     page,
   }) => {
     test.setTimeout(120_000);
+    const { forward, backward } = await nativeControlKeys(page.context());
     await present(page, 390, 'field', 'dark');
     await gotoWorkspace(page, 'drum');
     await loadDemoKit(page, 'Keyboard kit');
-    await projectAction(page, 'Save to library');
+    await saveToLibrary(page);
     await expect(
       page.getByText('Saved drum kit “Keyboard kit” to the library in this browser.', {
         exact: true,
@@ -1067,11 +1012,11 @@ test.describe('keyboard', () => {
       }),
       restore = recovery.getByRole('button', { name: 'Restore saved work', exact: true });
     await expect(restore).toBeFocused();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(forward);
     await expect(discard).toBeFocused();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(forward);
     await expect(restore, 'Tab wraps inside the recovery dialog').toBeFocused();
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press(backward);
     await expect(discard).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(recovery, 'Escape neither restores nor discards').toBeVisible();

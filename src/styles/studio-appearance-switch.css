@@ -1,5 +1,6 @@
 /* Appearance switch: two tab-shaped native radios. Shared by both appearances because the control is new in each. */
-.studio-appearance-switch { display: inline-flex; align-items: stretch; min-width: 0; margin: 0; padding: 0; border: 0; }
+/* Its own layers, so that the checked tab does not lie above a window of an editor that has its own layers too. */
+.studio-appearance-switch { isolation: isolate; display: inline-flex; align-items: stretch; min-width: 0; margin: 0; padding: 0; border: 0; }
 .studio-appearance-legend { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .studio-appearance-choice {
   position: relative; display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: .4rem;

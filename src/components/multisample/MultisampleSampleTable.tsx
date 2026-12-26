@@ -1,11 +1,12 @@
 import { useMultisampleRootChoice } from './useMultisampleRootChoice';
 import { validateMultisampleZones, zoneConflictLabel } from '../../utils/multisampleZones';
 import React, { useState, useRef } from 'react';
-import { useAppContext, type MultisampleFile } from '../../context/AppContext';
+import { useAppContext } from '../../context/AppContext';
 import { FileDetailsBadges } from '../common/FileDetailsBadges';
 import { SmallWaveform } from '../common/SmallWaveform';
 import { EnhancedTooltip } from '../common/EnhancedTooltip';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
+import { useOpenedSound } from '../../hooks/useOpenedProject';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 
 import { midiNoteToString, noteStringToMidiValue } from '../../utils/audio';
@@ -15,6 +16,7 @@ import {
   INTERNAL_SAMPLE_DRAG_TYPE,
   resolveCapturedTransfer,
 } from '../../utils/externalFileIntake';
+import { loopsByItself } from '../../utils/fileLoops';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
 interface MultisampleSampleTableProps {
@@ -23,6 +25,8 @@ interface MultisampleSampleTableProps {
   onRecordSample: (index: number) => void;
   onFilesSelected: (files: File[]) => void;
   onBrowseFilesRef?: React.MutableRefObject<(() => void) | null>;
+  /** Ends whatever the table plays, for a recorder that opens. */
+  silenceRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 // Theme colour shortcuts for readability
@@ -65,6 +69,7 @@ export function MultisampleSampleTable({
   onRecordSample,
   onFilesSelected,
   onBrowseFilesRef,
+  silenceRef,
 }: MultisampleSampleTableProps) {
   const { state, dispatch } = useAppContext();
   const rootChoice = useMultisampleRootChoice();
@@ -74,18 +79,28 @@ export function MultisampleSampleTable({
       .filter((conflict) => conflict.indices.includes(index))
       .map(zoneConflictLabel)
       .join(', ');
-  const { playWithADSR, releaseNote } = useAudioPlayer();
+  const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
+  /**
+   * What the play button of each row has started: the sounds, and what ends those of them that still
+   * wait for the audio device.
+   */
+  const previews = useRef(new Map<number, { notes: Set<string>; waiting: AbortController }>());
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [zoomModalOpen, setZoomModalOpen] = useState(false);
   const [zoomSampleIndex, setZoomSampleIndex] = useState<number>(0);
+  const closeZoomModal = () => setZoomModalOpen(false);
+  const {
+    sound: zoomed,
+    save: saveZoomed,
+    saveForAll,
+  } = useOpenedSound(zoomModalOpen, zoomSampleIndex, closeZoomModal, 'multisample');
   const [editingNotes, setEditingNotes] = useState<{ [key: number]: string }>({});
   const fileInputRefs = useRef<{ [key: number]: HTMLInputElement | null }>({});
   const browseFileInputRef = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [isKeyHelpTooltipVisible, setIsKeyHelpTooltipVisible] = useState(false);
-  const [currentPlayingNoteId, setCurrentPlayingNoteId] = useState<string | null>(null);
 
   // Detect mobile screen size
   React.useEffect(() => {
@@ -289,22 +304,29 @@ export function MultisampleSampleTable({
       // Get ADSR settings from current multisample settings
       const adsrSettings = state.multisampleSettings.ampEnvelope;
 
-      // Get play mode from current multisample settings
-      const playMode = state.multisampleSettings.playmode;
+      // Each row plays its own recording. Legato would go on with the one that still sounds, at another pitch.
+      const { playmode } = state.multisampleSettings,
+        playMode = playmode === 'legato' ? 'mono' : playmode;
 
       // Use the ADSR-enabled audio player with the same functionality as keyboard play
-      const noteId = `multisample-table-${index}-${Date.now()}`;
-      setCurrentPlayingNoteId(noteId);
+      const noteId = `multisample-table-${index}-${crypto.randomUUID()}`;
+      const preview = previews.current.get(index) ?? {
+        notes: new Set<string>(),
+        waiting: new AbortController(),
+      };
+      preview.notes.add(noteId);
+      previews.current.set(index, preview);
 
       await playWithADSR(sample.audioBuffer, noteId, {
+        signal: preview.waiting.signal,
         playbackRate: 1, // No pitch shifting for table play
         gain: state.multisampleSettings.gain || 0,
         pan: 0, // No pan control for multisample
         adsr: adsrSettings,
-        playMode: playMode as 'poly' | 'mono' | 'legato',
+        playMode: playMode as 'poly' | 'mono',
         velocity: 127, // Full velocity for button clicks
         // Loop settings
-        loopEnabled: state.multisampleSettings.loopEnabled,
+        loopEnabled: loopsByItself(state.multisampleSettings, sample),
         loopOnRelease: state.multisampleSettings.loopOnRelease,
         loopStart: sample.loopStart,
         loopEnd: sample.loopEnd,
@@ -318,20 +340,21 @@ export function MultisampleSampleTable({
       });
     } catch (error) {
       console.error('Error playing sample:', error);
-      setCurrentPlayingNoteId(null);
     }
   };
 
-  const stopPlayback = () => {
-    if (currentPlayingNoteId) {
-      if (state.multisampleSettings.loopOnRelease) {
-        // For loop on release, trigger release phase
-        releaseNote(currentPlayingNoteId);
-      } else {
-        // For normal playback, stop immediately
-        releaseNote(currentPlayingNoteId, true); // Force stop
-      }
-      setCurrentPlayingNoteId(null);
+  /**
+   * Ends what one play button has started, or all of it. Only its own: the button that loses the focus
+   * hears of it after another one was pressed.
+   */
+  const stopPlayback = (index?: number) => {
+    for (const [row, { notes, waiting }] of previews.current) {
+      if (index !== undefined && row !== index) continue;
+      // It would start after its key was let go. There can be several, of two keys that are held.
+      waiting.abort();
+      // A loop that ends with the release goes on into it. Everything else stops at once.
+      for (const noteId of notes) releaseNote(noteId, !state.multisampleSettings.loopOnRelease);
+      previews.current.delete(row);
     }
   };
 
@@ -366,43 +389,50 @@ export function MultisampleSampleTable({
     }
   };
 
+  /** Also a loop that is being released. */
+  const silence = () => {
+    stopPlayback();
+    stopAllNotes();
+  };
+  React.useEffect(() => {
+    if (!silenceRef) return;
+    silenceRef.current = silence;
+    return () => void (silenceRef.current = null);
+  });
+
   const openZoomModal = (index: number) => {
+    // The editor plays sounds of its own, so nothing from here may go on under it.
+    silence();
     setZoomSampleIndex(index);
     setZoomModalOpen(true);
   };
 
-  const closeZoomModal = () => {
-    setZoomModalOpen(false);
-  };
-
-  const handleZoomSave = (
-    inPoint: number,
-    outPoint: number,
-    loopStart?: number,
-    loopEnd?: number,
-    loopCrossfade?: MultisampleFile['loopCrossfade'],
-  ) => {
-    dispatch({
-      type: 'UPDATE_MULTISAMPLE_FILE',
-      payload: {
-        index: zoomSampleIndex,
-        updates: {
-          inPoint,
-          outPoint,
-          loopStart: loopStart ?? 0,
-          loopEnd: loopEnd ?? state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ?? 0,
-          loopCrossfade,
-        },
-      },
-    });
-  };
-
-  const handleSaveForAll = (payload: Partial<MultisampleFile>) => {
-    dispatch({
-      type: 'UPDATE_ALL_MULTI_SAMPLES',
-      payload,
-    });
-  };
+  const zoomWindow = (
+    <WaveformZoomModal
+      isOpen={zoomModalOpen}
+      onClose={closeZoomModal}
+      audioBuffer={zoomed?.audioBuffer ?? null}
+      initialInPoint={zoomed?.inPoint ?? 0}
+      initialOutPoint={zoomed?.outPoint ?? 0}
+      initialLoopStart={zoomed?.loopStart ?? 0}
+      initialLoopEnd={zoomed?.loopEnd ?? 0}
+      initialCrossfade={zoomed?.loopCrossfade}
+      crossfadeNotice={importedCrossfadeNotice(
+        state.multisampleFiles,
+        state.importedMultisamplePreset,
+      )}
+      onSave={(inPoint, outPoint, loopStart = 0, loopEnd = outPoint, loopCrossfade) =>
+        saveZoomed({ inPoint, outPoint, loopStart, loopEnd, loopCrossfade })
+      }
+      loopEnabled={Boolean(zoomed && loopsByItself(state.multisampleSettings, zoomed))}
+      instrumentLoops={state.multisampleSettings.loopEnabled}
+      loopOnRelease={state.multisampleSettings.loopOnRelease}
+      ampEnvelope={state.multisampleSettings.ampEnvelope}
+      playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
+      gain={state.multisampleSettings.gain}
+      onSaveForAll={saveForAll}
+    />
+  );
 
   if (isMobile) {
     // Mobile Card Layout - similar to drum tool
@@ -480,6 +510,7 @@ export function MultisampleSampleTable({
                   <div
                     data-audio-import="multisample"
                     data-multisample-root={sample?.rootNote}
+                    data-multisample-zone={index}
                     style={{
                       background: c.bg,
                       border: `1px solid ${c.border}`,
@@ -585,18 +616,19 @@ export function MultisampleSampleTable({
                               onKeyUp={(event) => {
                                 if (event.key === 'Enter' || event.key === ' ') {
                                   event.preventDefault();
-                                  stopPlayback();
+                                  stopPlayback(index);
                                 }
                               }}
-                              onBlur={stopPlayback}
-                              onMouseUp={stopPlayback}
-                              onMouseLeave={stopPlayback}
+                              onBlur={() => stopPlayback(index)}
+                              onMouseUp={() => stopPlayback(index)}
+                              onMouseLeave={() => stopPlayback(index)}
                               onTouchStart={() =>
                                 playSample(index).catch((error) => {
                                   console.error('Error playing sample:', error);
                                 })
                               }
-                              onTouchEnd={stopPlayback}
+                              onTouchEnd={() => stopPlayback(index)}
+                              onTouchCancel={() => stopPlayback(index)}
                               style={actionButtonStyle}
                               title="play"
                             >
@@ -749,35 +781,7 @@ export function MultisampleSampleTable({
             })}
           </div>
         )}
-        <WaveformZoomModal
-          isOpen={zoomModalOpen}
-          onClose={closeZoomModal}
-          audioBuffer={state.multisampleFiles[zoomSampleIndex]?.audioBuffer ?? null}
-          initialInPoint={state.multisampleFiles[zoomSampleIndex]?.inPoint ?? 0}
-          initialOutPoint={
-            state.multisampleFiles[zoomSampleIndex]?.outPoint ??
-            state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
-            0
-          }
-          initialLoopStart={state.multisampleFiles[zoomSampleIndex]?.loopStart ?? 0}
-          initialLoopEnd={
-            state.multisampleFiles[zoomSampleIndex]?.loopEnd ??
-            state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
-            0
-          }
-          initialCrossfade={state.multisampleFiles[zoomSampleIndex]?.loopCrossfade}
-          crossfadeNotice={importedCrossfadeNotice(
-            state.multisampleFiles,
-            state.importedMultisamplePreset,
-          )}
-          onSave={handleZoomSave}
-          loopEnabled={state.multisampleSettings.loopEnabled}
-          loopOnRelease={state.multisampleSettings.loopOnRelease}
-          ampEnvelope={state.multisampleSettings.ampEnvelope}
-          playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
-          gain={state.multisampleSettings.gain}
-          onSaveForAll={handleSaveForAll}
-        />
+        {zoomWindow}
       </div>
     );
   }
@@ -945,6 +949,7 @@ export function MultisampleSampleTable({
                   draggable={sample?.isLoaded}
                   data-audio-import="multisample"
                   data-multisample-root={sample?.rootNote}
+                  data-multisample-zone={index}
                   onDragStart={(e) => handleDragStart(e, index)}
                   onDragOver={(e) => handleDragOver(e, index)}
                   onDragLeave={handleDragLeave}
@@ -1199,18 +1204,19 @@ export function MultisampleSampleTable({
                           onKeyUp={(event) => {
                             if (event.key === 'Enter' || event.key === ' ') {
                               event.preventDefault();
-                              stopPlayback();
+                              stopPlayback(index);
                             }
                           }}
-                          onBlur={stopPlayback}
-                          onMouseUp={stopPlayback}
-                          onMouseLeave={stopPlayback}
+                          onBlur={() => stopPlayback(index)}
+                          onMouseUp={() => stopPlayback(index)}
+                          onMouseLeave={() => stopPlayback(index)}
                           onTouchStart={() =>
                             playSample(index).catch((error) => {
                               console.error('Error playing sample:', error);
                             })
                           }
-                          onTouchEnd={stopPlayback}
+                          onTouchEnd={() => stopPlayback(index)}
+                          onTouchCancel={() => stopPlayback(index)}
                           style={actionButtonStyle}
                           title="play"
                         >
@@ -1274,37 +1280,7 @@ export function MultisampleSampleTable({
         )}
       </div>
 
-      {/* Waveform Zoom Modal */}
-      <WaveformZoomModal
-        isOpen={zoomModalOpen}
-        onClose={closeZoomModal}
-        audioBuffer={state.multisampleFiles[zoomSampleIndex]?.audioBuffer ?? null}
-        initialInPoint={state.multisampleFiles[zoomSampleIndex]?.inPoint ?? 0}
-        initialOutPoint={
-          state.multisampleFiles[zoomSampleIndex]?.outPoint ??
-          state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
-          0
-        }
-        initialLoopStart={state.multisampleFiles[zoomSampleIndex]?.loopStart ?? 0}
-        initialLoopEnd={
-          state.multisampleFiles[zoomSampleIndex]?.loopEnd ??
-          state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
-          0
-        }
-        initialCrossfade={state.multisampleFiles[zoomSampleIndex]?.loopCrossfade}
-        crossfadeNotice={importedCrossfadeNotice(
-          state.multisampleFiles,
-          state.importedMultisamplePreset,
-        )}
-        onSave={handleZoomSave}
-        // Pass loop settings for preview playback
-        loopEnabled={state.multisampleSettings.loopEnabled}
-        loopOnRelease={state.multisampleSettings.loopOnRelease}
-        ampEnvelope={state.multisampleSettings.ampEnvelope}
-        playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
-        gain={state.multisampleSettings.gain}
-        onSaveForAll={handleSaveForAll}
-      />
+      {zoomWindow}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 
 const source = (root: number, index: number) => duplicateZone(`source-${index}.wav`, root);
 
-describe('Export key ranges map', () => {
+describe('Key ranges map', () => {
   it.each([
     ['gaps', [84, 36, 60]],
     ['adjacent zones', [61, 60]],
@@ -17,14 +17,14 @@ describe('Export key ranges map', () => {
   ])('renders the exact export ranges for %s in export order', (_name, roots) => {
     const zones = roots.map(source);
     render(<MultisampleZoneMap zones={zones} mapping="C3" />);
-    const region = screen.getByRole('region', { name: 'Export key ranges' });
+    const region = screen.getByRole('region', { name: 'Key ranges' });
     const rows = within(region).getAllByRole('listitem');
     const ranges = multisampleExportRanges(zones);
     expect(rows).toHaveLength(ranges.length);
     ranges.forEach((range, index) => {
       expect(rows[index]).toHaveTextContent(zones[range.index].name);
       expect(rows[index]).toHaveTextContent(
-        `${midiNoteToString(range.lokey)} (MIDI ${range.lokey}) – ${midiNoteToString(range.hikey)} (MIDI ${range.hikey})`,
+        `${midiNoteToString(range.lokey)} – ${midiNoteToString(range.hikey)}`,
       );
       const bar = rows[index].querySelector('[data-lokey]')!;
       expect(bar).toHaveAttribute('data-lokey', String(range.lokey));
@@ -40,7 +40,7 @@ describe('Export key ranges map', () => {
   it('keeps every exportable source visible for an N5 duplicate-root conflict, with no bars', () => {
     const zones = [source(72, 0), source(60, 1), source(60, 2)];
     render(<MultisampleZoneMap zones={zones} mapping="C3" />);
-    const region = screen.getByRole('region', { name: 'Export key ranges' });
+    const region = screen.getByRole('region', { name: 'Key ranges' });
     expect(multisampleExportRanges(zones)).toEqual([]);
     const rows = within(region).getAllByRole('listitem');
     expect(rows).toHaveLength(3);
@@ -66,7 +66,7 @@ describe('Export key ranges map', () => {
     ];
     render(<MultisampleZoneMap zones={zones} mapping="C4" />);
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
-    expect(screen.getByRole('listitem')).toHaveTextContent('C-1 (MIDI 0) – G9 (MIDI 127)');
+    expect(screen.getByRole('listitem')).toHaveTextContent('C-1 – G9');
     expect(screen.queryByText('source-1.wav')).not.toBeInTheDocument();
     expect(screen.queryByText('source-2.wav')).not.toBeInTheDocument();
     expect(multisampleExportRanges(zones)[0]).toMatchObject({ lokey: 0, hikey: 127 });
@@ -82,9 +82,7 @@ describe('Export key ranges map', () => {
         expect(screen.getByRole('listitem')).toHaveTextContent(`Conflict · Root ${String(root)}`);
         expect(note).not.toHaveBeenCalled();
         expect(
-          screen
-            .getByRole('region', { name: 'Export key ranges' })
-            .querySelectorAll('[data-lokey]'),
+          screen.getByRole('region', { name: 'Key ranges' }).querySelectorAll('[data-lokey]'),
         ).toHaveLength(0);
       } finally {
         note.mockRestore();
@@ -121,12 +119,12 @@ describe('Export key ranges map', () => {
       expect(ranges).toHaveBeenCalledTimes(1);
       view.rerender(<MultisampleZoneMap zones={zones} mapping="C4" />);
       expect(ranges).toHaveBeenCalledTimes(2);
-      expect(screen.getByRole('listitem')).toHaveTextContent('C-1 (MIDI 0) – G9 (MIDI 127)');
+      expect(screen.getByRole('listitem')).toHaveTextContent('C-1 – G9');
       const updated = [...zones, source(72, 1)];
       view.rerender(<MultisampleZoneMap zones={updated} mapping="C4" />);
       expect(ranges).toHaveBeenCalledTimes(3);
       expect(screen.getAllByRole('listitem')).toHaveLength(2);
-      expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('C-1 (MIDI 0) – C4 (MIDI 60)');
+      expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('C-1 – C4');
     } finally {
       ranges.mockRestore();
     }
@@ -134,8 +132,8 @@ describe('Export key ranges map', () => {
 
   it('shows an explicit empty state', () => {
     render(<MultisampleZoneMap zones={[]} mapping="C3" />);
-    expect(screen.getByRole('region', { name: 'Export key ranges' })).toHaveTextContent(
-      'No exportable sounds. Add or include a sound with audio to see its key range.',
+    expect(screen.getByRole('region', { name: 'Key ranges' })).toHaveTextContent(
+      'Here you will see which keys play which recording.',
     );
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });

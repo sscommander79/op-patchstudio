@@ -25,6 +25,7 @@ interface SmallWaveformProps {
   }) => void;
   height?: number;
   onZoomEdit?: () => void;
+  zoomButtonId?: string;
 }
 
 export function SmallWaveform({
@@ -37,8 +38,10 @@ export function SmallWaveform({
   onMarkersChange,
   height = 44,
   onZoomEdit,
+  zoomButtonId,
 }: SmallWaveformProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null),
+    zoomButtonRef = useRef<HTMLButtonElement>(null);
   const themeColors = useStudioCanvasColors();
   const canvasColors = darkSurface ? darkWaveformColors : themeColors;
   const [dragState, setDragState] = useState<{
@@ -46,6 +49,8 @@ export function SmallWaveform({
     startX: number;
   }>({ type: null, startX: 0 });
 
+  // Without anyone to tell, dragging a marker would do nothing.
+  const canDrag = !onZoomEdit && !!onMarkersChange;
   const finalOutPoint = outPoint ?? (audioBuffer ? audioBuffer.length : 0);
 
   // Check if this is a multisample (has loop points)
@@ -323,6 +328,8 @@ export function SmallWaveform({
 
   const handleZoomClick = () => {
     if (!onZoomEdit) return;
+    // The window gives the focus back to what has it now, and a finger or the waveform gives it to nothing.
+    zoomButtonRef.current?.focus({ preventScroll: true });
     onZoomEdit();
   };
 
@@ -389,6 +396,8 @@ export function SmallWaveform({
       {/* Zoom icon in top-right corner */}
       {audioBuffer && onZoomEdit && (
         <button
+          ref={zoomButtonRef}
+          id={zoomButtonId}
           onClick={handleZoomClick}
           onTouchStart={(e) => {
             e.preventDefault();
@@ -428,16 +437,22 @@ export function SmallWaveform({
         style={{
           width: '100%',
           height: height,
-          cursor: dragState.type ? 'grabbing' : onZoomEdit && audioBuffer ? 'pointer' : 'grab',
+          cursor: dragState.type
+            ? 'grabbing'
+            : onZoomEdit && audioBuffer
+              ? 'pointer'
+              : canDrag
+                ? 'grab'
+                : 'default',
           border: `1px solid ${c.border}`,
           borderRadius: '3px',
           backgroundColor: c.bg,
           display: 'block',
         }}
-        onMouseDown={!onZoomEdit ? handleMouseDown : undefined}
-        onMouseMove={!onZoomEdit ? handleMouseMove : undefined}
-        onMouseUp={!onZoomEdit ? handleMouseUp : undefined}
-        onMouseLeave={!onZoomEdit ? handleMouseUp : undefined}
+        onMouseDown={canDrag ? handleMouseDown : undefined}
+        onMouseMove={canDrag ? handleMouseMove : undefined}
+        onMouseUp={canDrag ? handleMouseUp : undefined}
+        onMouseLeave={canDrag ? handleMouseUp : undefined}
         onClick={handleCanvasClick}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}

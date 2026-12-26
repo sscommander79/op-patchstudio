@@ -7,6 +7,7 @@ import {
 } from '../../utils/libraryBatchExport';
 import type { LibraryPreset } from '../../utils/libraryUtils';
 import * as libraryUtils from '../../utils/libraryUtils';
+import * as patchGeneration from '../../utils/patchGeneration';
 import * as batchExports from '../../utils/libraryBatchExport';
 import { defaultDrumSettings, defaultMultisampleSettings } from '../../utils/defaultSettings';
 import { encodeStoredAudio } from '../../utils/storedAudio';
@@ -188,7 +189,7 @@ describe('library batch export', () => {
         },
       });
       expect(onWarnings).toHaveBeenCalledWith('Float kit', [
-        'float.wav: float audio will be converted to 24-bit PCM. Source samples before export processing: 0 sanitised, 1 clipped.',
+        '1 sound is 32-bit float and is changed to 24-bit. Too loud in places, which can distort: float.wav (1 value).',
       ]);
       const zip = await JSZip.loadAsync(await archive.arrayBuffer());
       const member = Object.values(zip.files).find((file) => file.name.endsWith('.wav'))!;
@@ -226,6 +227,52 @@ function savedFloat(id: string): LibraryPreset {
   };
 }
 
+// The signal is the seventh argument of the drum exporter and the eighth of the multisample one.
+describe('a canceled library export stops its own audio jobs', () => {
+  const stubs = () => ({
+    drum: vi
+      .spyOn(patchGeneration, 'generateDrumPatch')
+      .mockImplementation(async (_state, name) => rendered(name!)),
+    multisample: vi
+      .spyOn(patchGeneration, 'generateMultisamplePatch')
+      .mockImplementation(async (_state, name) => rendered(name!)),
+  });
+  const multisample = (id: string): LibraryPreset => {
+    const saved = savedFloat(id);
+    const zones = saved.data.drumSamples.map((sample) => ({ ...sample, rootNote: 60 }));
+    return {
+      ...saved,
+      type: 'multisample',
+      data: { ...saved.data, drumSamples: [], multisampleFiles: zones },
+    };
+  };
+
+  it('gives a single render the signal, for both instruments', async () => {
+    const spies = stubs();
+    const { signal } = new AbortController();
+    await renderSavedPreset(savedFloat('A'), signal);
+    await renderSavedPreset(multisample('B'), signal);
+    expect(spies.drum.mock.calls[0][6]).toBe(signal);
+    expect(spies.multisample.mock.calls[0][7]).toBe(signal);
+  });
+
+  it('gives every render of a batch the signal of the batch', async () => {
+    const spies = stubs();
+    const { signal } = new AbortController();
+    await buildLibraryBatchArchive([savedFloat('A'), multisample('B')], { signal });
+    expect(spies.drum.mock.calls[0][6]).toBe(signal);
+    expect(spies.multisample.mock.calls[0][7]).toBe(signal);
+  });
+
+  it('does not render once canceled', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(renderSavedPreset(savedFloat('A'), controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+});
+
 describe('bounded batch preparation', () => {
   it('restores each preset again for rendering instead of retaining decoded preflight buffers', async () => {
     const restore = vi.spyOn(libraryUtils, 'deserializeLibraryPreset');
@@ -243,7 +290,7 @@ describe('bounded batch preparation', () => {
     const preflight = await batchExports.preflightSavedPreset(savedFloat('A'));
     expect(Object.keys(preflight).sort()).toEqual(['errors', 'warnings']);
     expect(preflight.errors).toEqual([]);
-    expect(preflight.warnings.join(' ')).toContain('24-bit PCM');
+    expect(preflight.warnings.join(' ')).toContain('float and is changed to 24-bit');
   });
   it('checks cancellation immediately after async restore before publishing warnings', async () => {
     const controller = new AbortController();

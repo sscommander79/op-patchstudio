@@ -48,7 +48,8 @@ function createMockAIFFDrumV1(): ArrayBuffer {
   };
 
   const metadataJson = JSON.stringify(metadata);
-  const applText = 'op-1' + metadataJson;
+  // A chunk has an even length, or the next one is not found.
+  const applText = `op-1${metadataJson}${metadataJson.length % 2 ? ' ' : ''}`;
   const applBytes = textEncoder.encode(applText);
   const applChunk = textEncoder.encode('APPL');
   const applSize = new ArrayBuffer(4);
@@ -170,7 +171,8 @@ function createMockAIFCDrumV2(): ArrayBuffer {
   };
 
   const metadataJson = JSON.stringify(metadata);
-  const applText = 'op-1' + metadataJson;
+  // A chunk has an even length, or the next one is not found.
+  const applText = `op-1${metadataJson}${metadataJson.length % 2 ? ' ' : ''}`;
   const applBytes = textEncoder.encode(applText);
   const applChunk = textEncoder.encode('APPL');
   const applSize = new ArrayBuffer(4);
@@ -445,6 +447,17 @@ describe('OP-1 Drum Preset Parser', () => {
       // Test that 'CLAVE ALT' (uppercase) also maps to index 21
       const claveAltUpperIndex = extractKeyIndexFromMarker(-1, 'CLAVE ALT');
       expect(claveAltUpperIndex).toBe(21);
+    });
+
+    it.each([
+      ['Kick alt', 1],
+      ['my snare alt', 3],
+      ['low tom alt', 19],
+      ['kick', 0],
+      ['low tom', 12],
+      ['noise', null],
+    ])('puts %s on the pad whose whole name it has', (name, pad) => {
+      expect(extractKeyIndexFromMarker(-1, name)).toBe(pad);
     });
   });
 });

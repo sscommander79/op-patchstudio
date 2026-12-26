@@ -111,7 +111,6 @@ describe('usePatchGeneration', () => {
         presetName: '',
         normalize: false,
         normalizeLevel: 0,
-        autoZeroCrossing: true,
         presetSettings: {
           playmode: 'poly' as const,
           transpose: 0,
@@ -149,11 +148,6 @@ describe('usePatchGeneration', () => {
 
     const { generateDrumPatch } = await import('../../utils/patchGeneration');
     expect(vi.mocked(generateDrumPatch)).toHaveBeenCalled();
-    expect(mockDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'SET_LOADING',
-      }),
-    );
   });
 
   it('should handle multisample patch generation', async () => {
@@ -165,11 +159,6 @@ describe('usePatchGeneration', () => {
 
     const { generateMultisamplePatch } = await import('../../utils/patchGeneration');
     expect(vi.mocked(generateMultisamplePatch)).toHaveBeenCalled();
-    expect(mockDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'SET_LOADING',
-      }),
-    );
   });
 
   it('should handle generation errors', async () => {
@@ -183,12 +172,8 @@ describe('usePatchGeneration', () => {
       outcome = await result.current.generateDrumPatchFile('Test');
     });
 
-    // Should have called dispatch to set error state
-    expect(mockDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'SET_ERROR',
-      }),
-    );
+    // Whoever asked tells it, because another project can be open by now.
+    expect(mockDispatch).not.toHaveBeenCalled();
     expect(outcome).toEqual({ ok: false, error: 'Generation failed' });
     const { downloadBlob } = await import('../../utils/patchGeneration');
     expect(vi.mocked(downloadBlob)).not.toHaveBeenCalled();
@@ -205,6 +190,38 @@ describe('usePatchGeneration', () => {
     });
 
     expect(outcome).toEqual({ ok: true, filename: 'Studio Seed.preset.zip' });
+  });
+
+  it('hands the name of the download to the files in it, and leaves a project with that name alone', async () => {
+    const { generateDrumPatch, generateMultisamplePatch } = await import(
+      '../../utils/patchGeneration'
+    );
+    const { state } = defaultMockState;
+    for (const [presetName, handed] of [
+      ['', 'Drum kit'],
+      ['Before', 'Drum kit'],
+      // The files can be named after the spaces too, so they stay.
+      [' Drum kit ', ' Drum kit '],
+    ]) {
+      vi.mocked(useAppContext).mockReturnValue({
+        ...defaultMockState,
+        state: {
+          ...state,
+          drumSettings: { ...state.drumSettings, presetName },
+          multisampleSettings: { ...state.multisampleSettings, presetName },
+        },
+      });
+      const { result } = renderHook(() => usePatchGeneration());
+      await act(async () => {
+        await result.current.generateDrumPatchFile('Drum kit');
+        await result.current.generateMultisamplePatchFile('Drum kit');
+      });
+      const drum = vi.mocked(generateDrumPatch).mock.lastCall!,
+        instrument = vi.mocked(generateMultisamplePatch).mock.lastCall!;
+      expect([drum[1], instrument[1]]).toEqual(['Drum kit', 'Drum kit']);
+      expect(drum[0].drumSettings.presetName).toBe(handed);
+      expect(instrument[0].multisampleSettings.presetName).toBe(handed);
+    }
   });
 
   it('should use default names when none provided', async () => {
@@ -242,7 +259,6 @@ describe('usePatchGeneration', () => {
           presetName: 'Test',
           normalize: false,
           normalizeLevel: -6.0,
-          autoZeroCrossing: true,
           presetSettings: {
             playmode: 'poly' as const,
             transpose: 0,
@@ -270,18 +286,12 @@ describe('usePatchGeneration', () => {
 
     const { result } = renderHook(() => usePatchGeneration());
 
+    const failed = { ok: false, error: 'No samples loaded' };
     await act(async () => {
-      await result.current.generateDrumPatchFile();
-      await result.current.generateMultisamplePatchFile();
+      expect(await result.current.generateDrumPatchFile()).toEqual(failed);
+      expect(await result.current.generateMultisamplePatchFile()).toEqual(failed);
     });
-
-    // Should have called dispatch to set error state for both
-    expect(mockDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'SET_ERROR',
-        payload: 'No samples loaded',
-      }),
-    );
+    expect(mockDispatch).not.toHaveBeenCalled();
   });
 
   it('should verify envelope values are included in multisample preset (FIXED)', async () => {

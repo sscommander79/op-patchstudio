@@ -1,4 +1,4 @@
-import { MIDI_CONSTANTS } from './constants';
+import { MIDI_CONSTANTS, NOTE_NAMES } from './constants';
 // MIDI event types and device info for use with webmidi.js
 
 // MIDI event types
@@ -7,6 +7,8 @@ export interface MidiNoteEvent {
   note: number;
   velocity: number;
   channel: number;
+  /** The id of the input device that it comes from. */
+  inputId: string;
   timestamp: number;
 }
 
@@ -34,15 +36,13 @@ export interface MidiDevice {
 export const MIDI_UTILS = {
   // Convert MIDI note to note name (using C3 = 60 convention)
   midiNoteToName: (note: number): string => {
-    const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     const octave = Math.floor((note - MIDI_CONSTANTS.C3_NOTE) / 12) + 3;
-    const noteName = noteNames[note % 12];
+    const noteName = NOTE_NAMES[note % 12];
     return `${noteName}${octave}`;
   },
 
   // Convert note name to MIDI note (using C3 = 60 convention)
   noteNameToMidi: (noteName: string): number => {
-    const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     const match = noteName.match(/^([A-G]#?)(-?\d+)$/);
 
     if (!match) {
@@ -51,7 +51,7 @@ export const MIDI_UTILS = {
 
     const [, note, octaveStr] = match;
     const octave = parseInt(octaveStr);
-    const noteIndex = noteNames.indexOf(note);
+    const noteIndex = NOTE_NAMES.indexOf(note);
 
     if (noteIndex === -1) {
       throw new Error(`Invalid note: ${note}`);

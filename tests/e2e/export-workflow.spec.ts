@@ -5,12 +5,15 @@ import { applyAudioImport } from './import-helpers';
 import { readCurrentSession, setCurrentSessionTimestamp } from './indexeddb-helpers';
 import {
   chooseDrumPadFile,
+  downloadAdvanced,
   downloadDevicePreset,
+  drumAdvanced,
   expectDrumLoaded,
   gotoWorkspace,
   openAdvanced,
   openWorkspace,
   projectAction,
+  saveToLibrary,
 } from './workspace-actions';
 
 // Hand-built PCM fixtures avoid exercising the application's encoder to
@@ -40,9 +43,7 @@ async function loadPad(page: Page, label: string, file: ReturnType<typeof wavFix
   await expect(page.getByRole('region', { name: 'Focused sample editor' })).toContainText(
     file.name,
   );
-  await expect(
-    page.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download for OP-XY', exact: true })).toBeVisible();
 }
 
 async function downloadPatch(page: Page, rename = true) {
@@ -227,7 +228,7 @@ test('library reload restores saved multisample settings and keeps the drum kit'
     );
   };
   await importSettings(original);
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved playable instrument “Library complete” to the library in this browser.', {
       exact: true,
@@ -452,13 +453,15 @@ test('float32 Original export produces PCM24 and keeps its preflight warning on 
   await settings.locator('#sample-rate').selectOption('0');
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Float export');
   for (let attempt = 0; attempt < 2; attempt++) {
-    await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset' });
-    const warning = dialog.getByText(/float audio will be converted to 24-bit PCM/);
+    await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Download for OP-XY' });
+    const warning = dialog.getByText(/1 sound is 32-bit float and is changed to 24-bit/);
     await expect(warning).toBeVisible();
-    await expect(warning).toContainText('0 sanitised, 1 clipped');
+    await expect(warning).toContainText(
+      'Too loud in places, which can distort: float.wav (1 value).',
+    );
     const event = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
     const download = await event;
     expect(await download.failure()).toBeNull();
     const path = await download.path();
@@ -479,7 +482,6 @@ test('float32 Original export produces PCM24 and keeps its preflight warning on 
     await expect(warning).toBeVisible();
     await expect(dialog.getByRole('status', { name: 'Preset download status' })).toBeVisible();
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-    await page.getByRole('button', { name: 'Back to keys', exact: true }).click();
   }
 });
 
@@ -563,3 +565,74 @@ for (const processing of ['normalise Infinity', 'resample NaN'] as const) {
     }
   });
 }
+
+test('a kit without a name is two clicks from its file, under one name that is free', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'drum');
+  await loadPad(page, 'KD1 drum key A', wavFixture('boom.wav'));
+  const toolbar = page.getByRole('region', { name: 'Instrument project controls', exact: true }),
+    projectName = toolbar.getByRole('textbox', { name: 'Instrument name', exact: true }),
+    undo = toolbar.getByRole('button', { name: 'Undo', exact: true }),
+    opener = toolbar.getByRole('button', { name: 'Download for OP-XY', exact: true }),
+    dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true }),
+    name = dialog.getByLabel('Name', { exact: true });
+  await projectName.fill('Drum kit');
+  await saveToLibrary(page);
+  await expect(page.getByText('Saved drum kit “Drum kit” to the library')).toBeVisible();
+  await undo.click();
+  await expect(projectName).toHaveValue('');
+
+  // Opened and closed, nothing is written.
+  await opener.click();
+  await expect(name).toHaveValue('Drum kit 2');
+  await downloadAdvanced(dialog).click();
+  await dialog.getByRole('checkbox', { name: 'Rename the sound files after the preset' }).check();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await expect(projectName).toHaveValue('');
+
+  await opener.click();
+  await expect(name).toHaveValue('Drum kit 2');
+  const event = page.waitForEvent('download');
+  // By keyboard, because Safari gives no focus to a button that is clicked.
+  await dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }).press('Enter');
+  const download = await event;
+  expect(download.suggestedFilename()).toBe('Drum kit 2.preset.zip');
+  const zip = await JSZip.loadAsync(await readFile((await download.path())!));
+  expect(Object.keys(zip.files).sort()).toEqual(['Drum kit 2 KD1.wav', 'patch.json']);
+  const patch = JSON.parse(await zip.file('patch.json')!.async('string'));
+  expect(patch.name).toBe('Drum kit 2');
+  expect(patch.regions[0].sample).toBe('Drum kit 2 KD1.wav');
+  await expect(projectName).toHaveValue('Drum kit 2');
+  const steps = dialog.getByRole('region', { name: 'Copy to OP-XY', exact: true });
+  await expect(steps.getByRole('listitem')).toHaveCount(4);
+  await expect(steps).toContainText('a folder named Drum kit 2.preset');
+  await expect(
+    dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }),
+  ).toBeFocused();
+});
+
+test('the download window of the demo kit says it in few words', async ({ page }) => {
+  await gotoWorkspace(page, 'drum');
+  await drumAdvanced(page).click();
+  await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+  await expectDrumLoaded(page, 10);
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await expect(dialog).toContainText('10 sounds are 32-bit float and are changed to 16-bit.');
+  const words = await dialog.evaluate((element) => {
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let count = 0;
+    while (texts.nextNode()) {
+      const parent = texts.currentNode.parentElement!;
+      if (!parent.closest('details:not([open])') || parent.closest('summary'))
+        count += texts.currentNode.textContent!.match(/[\p{L}\p{N}]\S*/gu)?.length ?? 0;
+    }
+    return count;
+  });
+  test.info().annotations.push({ type: 'words', description: String(words) });
+  expect(words).toBeGreaterThan(30);
+  expect(words).toBeLessThanOrEqual(70);
+});

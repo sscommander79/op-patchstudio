@@ -19,10 +19,6 @@ export interface WebMidiHookReturn {
   initialize: (options?: { automatic?: boolean }) => Promise<boolean>;
   refreshDevices: () => void;
   onMidiEvent: (callback: (event: MidiEvent) => void, channel?: number) => () => void;
-  offMidiEvent: () => void;
-  sendNoteOn: (note: number, velocity?: number, channel?: number) => void;
-  sendNoteOff: (note: number, velocity?: number, channel?: number) => void;
-  sendControlChange: (controller: number, value: number, channel?: number) => void;
 }
 // Note: All channel parameters use 1-16 numbering (MIDI standard), not 0-15
 
@@ -241,7 +237,7 @@ export function useWebMidi(): WebMidiHookReturn {
 
   // MIDI event handlers
   const onMidiEvent = useCallback((callback: (event: MidiEvent) => void, channel?: number) => {
-    const handler = (event: NoteMessageEvent) => {
+    const handlerFor = (inputId: string) => (event: NoteMessageEvent) => {
       // Derive the MIDI channel as reliably as possible.
       // Priority:
       // 1. Explicit channel passed to onMidiEvent()
@@ -257,13 +253,17 @@ export function useWebMidi(): WebMidiHookReturn {
         note: event.note.number,
         velocity: event.rawValue || 0,
         channel: derivedChannel, // 1-16 (may be undefined for non-channel messages)
+        inputId,
         timestamp: event.timestamp,
       };
 
       callback(midiEvent);
     };
 
-    WebMidi.inputs.forEach((input: Input) => {
+    // A copy, for the cleanup: an input that was unplugged by then is not in the list any more, but it
+    // comes back with its listeners when it is plugged in again.
+    const inputs = WebMidi.inputs.map((input: Input) => ({ input, handler: handlerFor(input.id) }));
+    inputs.forEach(({ input, handler }) => {
       // If a specific channel (1-16) is provided, listen on that channel.
       // Otherwise, listen on the entire input (all channels).
       if (channel && channel >= 1 && channel <= 16) {
@@ -278,7 +278,7 @@ export function useWebMidi(): WebMidiHookReturn {
 
     // Return a cleanup function
     return () => {
-      WebMidi.inputs.forEach((input: Input) => {
+      inputs.forEach(({ input, handler }) => {
         if (channel && channel >= 1 && channel <= 16) {
           const inputChannel = input.channels[channel];
           inputChannel.removeListener('noteon', handler);
@@ -290,36 +290,6 @@ export function useWebMidi(): WebMidiHookReturn {
       });
     };
   }, []);
-
-  const offMidiEvent = useCallback(() => {
-    // This is more complex to implement correctly with the current onMidiEvent structure.
-    // For now, the cleanup function returned by onMidiEvent should be used.
-    console.warn(
-      '[useWebMidi] offMidiEvent is not fully implemented. Use the cleanup function from onMidiEvent.',
-    );
-  }, []);
-
-  // MIDI output functions - all use 1-16 channel numbering for consistency
-  const sendNoteOn = useCallback((note: number, velocity: number = 127, channel: number = 1) => {
-    WebMidi.outputs.forEach((output: Output) => {
-      output.channels[channel]?.sendNoteOn(note, { rawAttack: velocity });
-    });
-  }, []);
-
-  const sendNoteOff = useCallback((note: number, velocity: number = 0, channel: number = 1) => {
-    WebMidi.outputs.forEach((output: Output) => {
-      output.channels[channel]?.sendNoteOff(note, { rawRelease: velocity });
-    });
-  }, []);
-
-  const sendControlChange = useCallback(
-    (controller: number, value: number, channel: number = 1) => {
-      WebMidi.outputs.forEach((output: Output) => {
-        output.channels[channel]?.sendControlChange(controller, value);
-      });
-    },
-    [],
-  );
 
   // Force refresh devices - useful for manual device detection
   const refreshDevices = useCallback(() => {
@@ -334,9 +304,5 @@ export function useWebMidi(): WebMidiHookReturn {
     initialize,
     refreshDevices,
     onMidiEvent,
-    offMidiEvent,
-    sendNoteOn,
-    sendNoteOff,
-    sendControlChange,
   };
 }

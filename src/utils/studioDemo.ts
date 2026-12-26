@@ -1,7 +1,8 @@
+import { freePads } from './drumPlaces';
 import type { AppState, DrumSample } from '../context/AppContext';
 import { encodeStoredAudio, STORED_AUDIO_TYPE } from './storedAudio';
 import { planProjectAudioCapacity } from './audioSlicing';
-import { HISTORY_ASSET_BYTES, retainedAssetBytes, selectEditableProject } from './projectHistory';
+import { canRetainUndoSnapshot } from './projectHistory';
 import { validateProjectArchiveMetadata } from './projectArchive';
 
 export const STUDIO_SEED_RECIPE_ID = 'studio-seed-v1';
@@ -223,10 +224,6 @@ export async function generateStudioSeedKit(
   return { recipeId: STUDIO_SEED_RECIPE_ID, samples };
 }
 
-export function studioSeedRecipes() {
-  return VOICES.map((recipe) => ({ ...recipe }));
-}
-
 export interface PreparedStudioSeedOperation {
   operationId: string;
   expectedProjectGeneration: number;
@@ -250,11 +247,8 @@ export function studioSeedAdmissionError(state: AppState, mode: 'add' | 'replace
       })),
     );
     if (mode === 'replace') {
-      const replacement = selectEditableProject({
-        ...state,
-        drumSamples: Array.from({ length: 24 }, (_, index) => emptyPad(index)),
-      });
-      if (retainedAssetBytes(replacement, [selectEditableProject(state)]) > HISTORY_ASSET_BYTES) {
+      const drumSamples = Array.from({ length: 24 }, (_, index) => emptyPad(index));
+      if (!canRetainUndoSnapshot(state, { ...state, drumSamples })) {
         return 'Replace is unavailable because the current drum assets cannot be retained for one Undo. Download a project backup or use Add.';
       }
     }
@@ -284,9 +278,8 @@ function emptyPad(index: number): DrumSample {
 }
 
 function availablePad(samples: readonly DrumSample[], preferred: number): number | null {
-  if (!samples[preferred]?.isLoaded) return preferred;
-  for (let index = 0; index < 24; index += 1) if (!samples[index]?.isLoaded) return index;
-  return null;
+  const free = freePads(samples);
+  return free.includes(preferred) ? preferred : (free[0] ?? null);
 }
 
 export function finalizeStudioSeedOperation(
@@ -365,11 +358,7 @@ export function finalizeStudioSeedOperation(
   };
   planProjectAudioCapacity([...candidate.drumSamples, ...candidate.multisampleFiles], []);
   validateProjectArchiveMetadata(candidate);
-  if (
-    operation.mode === 'replace' &&
-    retainedAssetBytes(selectEditableProject(candidate), [selectEditableProject(state)]) >
-      HISTORY_ASSET_BYTES
-  ) {
+  if (operation.mode === 'replace' && !canRetainUndoSnapshot(state, candidate)) {
     throw new Error(
       'Studio Seed replacement is unavailable because the current drum assets cannot be retained for Undo. Download a project backup or use Add.',
     );

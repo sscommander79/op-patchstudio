@@ -1,5 +1,12 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace, openAdvanced, chooseDrumPadFile } from './workspace-actions';
+import {
+  chooseDrumPadFile,
+  drumSound,
+  gotoWorkspace,
+  openAdvanced,
+  openDrumAdvanced,
+  openRecordingSettings,
+} from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 function tone() {
   const n = 4800,
@@ -34,14 +41,8 @@ for (const workspace of ['drum', 'multisample'] as const)
       await page.getByLabel('choose multisample audio files').setInputFiles(tone());
       await applyAudioImport(page);
     }
-    if (workspace === 'drum') {
-      await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-      await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
-    }
-    const editor = page.getByRole('region', {
-      name: workspace === 'drum' ? 'Focused sample editor' : 'Focused multisample editor',
-      exact: true,
-    });
+    if (workspace === 'drum') await openDrumAdvanced(page);
+    const editor = workspace === 'drum' ? drumSound(page) : await openRecordingSettings(page);
     const start = editor.getByRole('spinbutton', { name: /^Playback start/ });
     const end = editor.getByRole('spinbutton', { name: /^Playback end/ });
     await start.fill('0.002');
@@ -50,11 +51,11 @@ for (const workspace of ['drum', 'multisample'] as const)
     await end.blur();
     const before = [await start.inputValue(), await end.inputValue()];
     if (workspace === 'multisample') {
-      await editor.getByRole('button', { name: 'Analyze sound', exact: true }).click();
-      await editor.getByRole('button', { name: 'Discard suggestion', exact: true }).click();
-      await expect(
-        editor.getByRole('button', { name: 'Discard suggestion', exact: true }),
-      ).toHaveCount(0);
+      await editor
+        .getByRole('button', { name: 'Suggest start, end and loop', exact: true })
+        .click();
+      await editor.getByRole('button', { name: 'Discard', exact: true }).click();
+      await expect(editor.getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
       expect([await start.inputValue(), await end.inputValue()]).toEqual(before);
     }
     const processing = await openAdvanced(page, /Audio output and processing/);
@@ -62,8 +63,9 @@ for (const workspace of ['drum', 'multisample'] as const)
     await expect
       .poll(async () => [await start.inputValue(), await end.inputValue()])
       .not.toEqual(before);
-    expect(Number(await start.inputValue())).toBeGreaterThanOrEqual(0);
-    expect(Number(await end.inputValue())).toBeLessThanOrEqual(0.1);
+    // It starts from the trim: the sound only gets shorter.
+    expect(Number(await start.inputValue())).toBeGreaterThanOrEqual(Number(before[0]));
+    expect(Number(await end.inputValue())).toBeLessThanOrEqual(Number(before[1]));
     expect(Number(await end.inputValue())).toBeGreaterThan(Number(await start.inputValue()));
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect
@@ -80,8 +82,7 @@ for (const workspace of ['drum', 'multisample'] as const)
       await dialog.getByRole('combobox', { name: 'Play mode', exact: true }).selectOption('gate');
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(dialog).toBeHidden();
-      // Adding the demo selects a different pad, which intentionally returns to compact view.
-      await editor.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
+      // Adding the demo selects its first sound, whose settings are standard.
       await expect(editor.getByRole('combobox', { name: 'Play mode', exact: true })).toHaveValue(
         'oneshot',
       );

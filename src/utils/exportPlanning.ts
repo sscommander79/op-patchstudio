@@ -15,6 +15,17 @@ export interface AudioConversionPlan {
   outputFrames: number;
 }
 
+/** One text for each sound with more channels than an OP-XY preset, and our encoders, can hold. */
+export function channelRefusals(
+  samples: readonly { name: string; file: File | null; audioBuffer: AudioBuffer | null }[],
+): string[] {
+  return samples.flatMap(({ name, file, audioBuffer }) =>
+    audioBuffer && audioBuffer.numberOfChannels > 2
+      ? `“${name || file?.name || 'Unnamed sample'}” has ${audioBuffer.numberOfChannels} channels. An OP-XY preset can only hold mono and stereo sounds. Convert the file to mono or stereo in an audio editor and add it again.`
+      : [],
+  );
+}
+
 export function convertedFrameCount(
   sourceFrames: number,
   sourceSampleRate: number,

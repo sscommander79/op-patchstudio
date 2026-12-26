@@ -1,8 +1,9 @@
 import { StrictMode } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { AppContextProvider, useAppContext } from '../../context/AppContext';
+import { AppContextProvider, useAppContext, useProjectHistory } from '../../context/AppContext';
+import { serializeProject, deserializeProject } from '../../utils/projectSerialization';
 import { DrumKeyboardContainer } from '../../components/drum/DrumKeyboardContainer';
 import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
 
@@ -71,12 +72,7 @@ function keyboard(onSelectSample = vi.fn()) {
   const tree = (hidden = false) => (
     <AppContextProvider>
       <LoadPads />
-      <DrumKeyboardContainer
-        hidden={hidden}
-        isOrganizeMode={false}
-        setIsOrganizeMode={vi.fn()}
-        onSelectSample={onSelectSample}
-      />
+      <DrumKeyboardContainer hidden={hidden} onSelectSample={onSelectSample} />
     </AppContextProvider>
   );
   const view = render(tree());
@@ -205,7 +201,10 @@ it('activates assistive clicks with no pointerdown exactly once', () => {
   fireEvent.click(pad());
   expect(play).toHaveBeenCalledTimes(1);
 });
-it('pins with sticky positioning, persists the choice and installs no window or document scroll listener', () => {
+/** The cookie is written after the button shows its new state. */
+const cookieIs = (pinned: string) =>
+  waitFor(() => expect(cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED)).toBe(pinned));
+it('pins with sticky positioning, persists the choice and installs no window or document scroll listener', async () => {
   const windowListen = vi.spyOn(window, 'addEventListener');
   const documentListen = vi.spyOn(document, 'addEventListener');
   const view = keyboard();
@@ -216,7 +215,7 @@ it('pins with sticky positioning, persists the choice and installs no window or 
   fireEvent.click(pin);
   expect(pin).toHaveAttribute('aria-pressed', 'true');
   expect(region).toHaveStyle({ position: 'sticky', top: '10px' });
-  expect(cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED)).toBe('true');
+  await cookieIs('true');
   expect(windowListen.mock.calls.filter(([event]) => event === 'scroll')).toHaveLength(0);
   expect(documentListen.mock.calls.filter(([event]) => event === 'scroll')).toHaveLength(0);
   view.unmount();
@@ -228,7 +227,46 @@ it('pins with sticky positioning, persists the choice and installs no window or 
   expect(screen.getByRole('region', { name: /Drum pad instrument/ })).toHaveStyle({
     position: 'relative',
   });
-  expect(cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED)).toBe('false');
+  await cookieIs('false');
+});
+it('gives the pin to the project: what was saved comes back, and Undo does not know about it', async () => {
+  let saved: ReturnType<typeof serializeProject> | undefined;
+  function Project() {
+    const { state, dispatch } = useAppContext();
+    const { canUndo } = useProjectHistory();
+    return (
+      <>
+        <output data-testid="can-undo">{String(canUndo)}</output>
+        <button onClick={() => (saved = serializeProject(state))}>Save</button>
+        <button
+          onClick={async () =>
+            dispatch({
+              type: 'RESTORE_SESSION',
+              payload: await deserializeProject(saved!.session, async () => null),
+            })
+          }
+        >
+          Restore
+        </button>
+      </>
+    );
+  }
+  render(
+    <AppContextProvider>
+      <Project />
+      <DrumKeyboardContainer />
+    </AppContextProvider>,
+  );
+  const pin = screen.getByRole('button', { name: 'Pin drum pads to the top of the screen' });
+  fireEvent.click(pin);
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(pin);
+  expect(pin).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByTestId('can-undo')).toHaveTextContent('false');
+  fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+  await waitFor(() => expect(pin).toHaveAttribute('aria-pressed', 'true'));
+  await cookieIs('true');
+  expect(screen.getByTestId('can-undo')).toHaveTextContent('false');
 });
 
 function width(value: number) {
@@ -341,7 +379,7 @@ it('StrictMode installs and removes pointer fallbacks symmetrically', () => {
   const view = render(
     <StrictMode>
       <AppContextProvider>
-        <DrumKeyboardContainer isOrganizeMode={false} setIsOrganizeMode={vi.fn()} />
+        <DrumKeyboardContainer />
       </AppContextProvider>
     </StrictMode>,
   );

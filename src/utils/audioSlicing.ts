@@ -1,3 +1,4 @@
+import { freePads, usedUnseenText } from './drumPlaces';
 import type { DrumSample } from '../context/AppContext';
 import type { AppAction } from '../context/AppContext';
 import type { AudioMetadata } from './audioFormats';
@@ -347,30 +348,6 @@ export async function analyzeSlices(
   return ranges.length
     ? { onsets: ranges.map((range) => range.start), ranges }
     : { onsets: [], ranges: [], reason: 'no-onsets' };
-}
-
-export function normalizeSliceMarkers(frameCount: number, markers: readonly number[]): number[] {
-  if (!Number.isInteger(frameCount) || frameCount < 1)
-    throw new RangeError('Frame count must be a positive integer');
-  return [
-    ...new Set(
-      markers.map((value) =>
-        Math.max(0, Math.min(frameCount - 1, Math.round(Number.isFinite(value) ? value : 0))),
-      ),
-    ),
-  ].sort((a, b) => a - b);
-}
-
-export function buildSliceRanges(
-  frameCount: number,
-  markers: readonly number[],
-  requestedEnd = frameCount,
-): FrameRange[] {
-  const endFrame = Math.max(1, Math.min(frameCount, Math.round(requestedEnd)));
-  const starts = normalizeSliceMarkers(frameCount, markers).filter((start) => start < endFrame);
-  return starts
-    .map((start, index) => ({ start, end: starts[index + 1] ?? endFrame }))
-    .filter((range) => range.end > range.start);
 }
 
 function createAudioBuffer(channels: number, frames: number, sampleRate: number): AudioBuffer {
@@ -804,9 +781,7 @@ export async function prepareSliceApplication(options: PrepareOptions) {
       payload: { index: source.existingIndex, updates: { sourceIdentity } },
     });
   }
-  const emptyKeys = existingSamples
-    .slice(0, 24)
-    .flatMap((sample, index) => (sample?.isLoaded ? [] : [index]));
+  const emptyKeys = freePads(existingSamples);
   const explicitMapping =
     options.mapping === undefined ? undefined : Object.freeze([...options.mapping]);
   const approvalByKey = new Map<number, DrumSample>();
@@ -946,7 +921,10 @@ export async function prepareSliceApplication(options: PrepareOptions) {
   };
 }
 
-export type PreparedSliceApplication = Awaited<ReturnType<typeof prepareSliceApplication>>;
+export type PreparedSliceApplication = Awaited<ReturnType<typeof prepareSliceApplication>> & {
+  /** The project that was open when the slicer opened. */
+  projectGeneration?: number;
+};
 
 /** Re-check current source, full-project capacity and destinations immediately before one reducer commit. */
 export function finalizeSliceApplication(
@@ -985,9 +963,7 @@ export function finalizeSliceApplication(
   );
   if (preparedStores.length !== ranges.length)
     throw new Error('Prepared slice assets are incomplete; retry Apply.');
-  const emptyKeys = currentDrumSamples
-    .slice(0, 24)
-    .flatMap((sample, index) => (sample?.isLoaded ? [] : [index]));
+  const emptyKeys = freePads(currentDrumSamples);
   const actions: AppAction[] = [];
   if (source.existingIndex === null) {
     const original = prepared.actions.find(
@@ -1042,8 +1018,14 @@ export function finalizeSliceApplication(
     const snapshots = new Map(
       prepared.destinationSnapshots.map((snapshot) => [snapshot.targetKeyIndex, snapshot]),
     );
+    // Without the sounds that make room, because they are exported to no pad any more.
+    const remaining = currentDrumSamples.map((sample, index) =>
+      movedKeys.has(index) || targets.includes(index) ? undefined : sample,
+    );
     for (const target of prepared.mapping) {
       if (target === null) continue;
+      const usedUnseen = usedUnseenText(remaining, { padIndex: target });
+      if (usedUnseen) throw new Error(usedUnseen);
       const snapshot = snapshots.get(target),
         current = currentDrumSamples[target];
       if (!snapshot) throw new Error('Prepared slice destination is incomplete; retry Apply.');

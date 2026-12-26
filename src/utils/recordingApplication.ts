@@ -2,7 +2,14 @@ import {
   occupiedRootIndices,
   validateMultisampleZones,
   assertMultisampleOccupants,
+  chosenZoneIndex,
+  fullInstrument,
+  hasSameAudio,
 } from './multisampleZones';
+import { keepCrossfades } from './importedCrossfade';
+import { freePads, replaceBlockedText } from './drumPlaces';
+import { capital, DRUM_LAYOUT } from './drumLayout';
+import { DRUM_PADS, padConflictText, padSound, type PadDestination } from './drumPads';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { SLICE_LIMITS, planProjectAudioCapacity } from './audioSlicing';
@@ -13,8 +20,12 @@ export interface RecordingTakeDraft {
   section?: SampleSection;
   id: string;
   name: string;
+  /** Nobody has chosen the name, so the sound is called after the drum pad where it lands. */
+  namedByApp?: boolean;
   audioBuffer: AudioBuffer;
   rootNote: number;
+  /** The drum pad that this take is meant for. Without it the take goes where the target says. */
+  pad?: PadDestination;
 }
 export interface ExpectedAssetIdentity {
   audioBuffer: AudioBuffer | null;
@@ -33,6 +44,8 @@ export type RecordingTarget =
       rootNote?: number;
       decision?: 'replace' | 'choose-free';
       expected?: ExpectedAssetIdentity;
+      /** Replace exactly this zone, in its place, instead of whatever is exported on `rootNote`. */
+      zone?: MultisampleFile;
     };
 export interface PreparedRecordingAsset {
   section?: SampleSection;
@@ -41,16 +54,37 @@ export interface PreparedRecordingAsset {
   audioBuffer: AudioBuffer;
   rootNote: number;
   sample: DrumSample;
+  pad?: PadDestination;
+  namedByApp?: boolean;
 }
+/** Why nothing is added when the project is not the one any more in which Add was pressed. */
+export const OTHER_PROJECT_OPENED =
+  'Another project was opened, so nothing was added. The recordings are still here: add them again if they belong in this project.';
 export interface PreparedRecordingApplication {
   instrument: 'drum' | 'multisample';
   assets: PreparedRecordingAsset[];
   retainedIds: string[];
   target: RecordingTarget;
+  /** The project that was open when Add was pressed. */
+  projectGeneration?: number;
 }
 
-function filename(value: string) {
-  const base = (value.trim() || 'Recorded take').replace(/\.opfloat$/i, '').slice(0, 120);
+/** The part of a project that takes are added to. */
+export type RecordingProject = Pick<
+  AppState,
+  'drumSamples' | 'multisampleFiles' | 'midiNoteMapping' | 'importedMultisamplePreset'
+>;
+
+/**
+ * How many takes a multisample has a place for, of which `replaced` places are those of zones that
+ * go. The rest stays in review. A project from an earlier version may have more than 24 zones.
+ */
+export const placesForTakes = (zoneCount: number, replaced: number) =>
+  Math.max(0, 24 - zoneCount) + replaced;
+
+/** The name of the file that a take with this name is kept in. */
+export function recordingFileName(value: string) {
+  const base = (value.trim() || 'Recording').replace(/\.opfloat$/i, '').slice(0, 120);
   return `${base}.opfloat`;
 }
 
@@ -79,19 +113,26 @@ function sampleFor(file: File, audioBuffer: AudioBuffer): DrumSample {
   };
 }
 
+/** A sound without a pad of its own, on the pad that it gets. */
+function onPad({ sample, namedByApp }: PreparedRecordingAsset, padIndex: number): DrumSample {
+  const { file } = sample,
+    name = namedByApp && recordingFileName(capital(DRUM_LAYOUT[padIndex].name));
+  return {
+    ...sample,
+    ...(name && file && { name, file: new File([file], name, { type: file.type }) }),
+    isAssigned: true,
+    assignedKey: padIndex,
+  };
+}
+
 function assertIdentity(
   current: { audioBuffer: AudioBuffer | null; file: File | null } | undefined,
   expected: ExpectedAssetIdentity | undefined,
   label: string,
 ) {
-  if (
-    !expected ||
-    !current ||
-    current.audioBuffer !== expected.audioBuffer ||
-    current.file !== expected.file
-  )
+  if (!hasSameAudio(current, expected))
     throw new Error(
-      `${label} changed while recordings were preparing. No takes were added; review the destination again.`,
+      `${label} changed while recordings were preparing. No recordings were added; look at where they go again.`,
     );
 }
 
@@ -127,15 +168,18 @@ function toMultisample(
   };
 }
 
+/** What holds for all selected takes, also for those that stay in review. */
+function validateSelection(takes: readonly RecordingTakeDraft[]) {
+  if (!takes.length) throw new Error('Tick at least one recording to add');
+  if (takes.length > 32) throw new Error('At most 32 recordings can wait here');
+  if (takes.some(({ id }) => !id) || new Set(takes.map(({ id }) => id)).size < takes.length)
+    throw new Error('Every selected recording must have a distinct identity');
+}
+
+/** What holds for the takes that are added. */
 function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum' | 'multisample') {
-  if (!takes.length) throw new Error('Select at least one take to add');
-  if (takes.length > 32) throw new Error('A recording tray can retain at most 32 takes');
-  const ids = new Set<string>();
   let owned = 0;
   for (const take of takes) {
-    if (!take.id || ids.has(take.id))
-      throw new Error('Every selected take must have a distinct identity');
-    ids.add(take.id);
     const pcm = take.audioBuffer.length * take.audioBuffer.numberOfChannels * 4;
     if (
       !Number.isSafeInteger(pcm) ||
@@ -145,7 +189,7 @@ function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum'
       take.audioBuffer.sampleRate < 8_000 ||
       take.audioBuffer.sampleRate > 96_000
     )
-      throw new Error('A selected take has unsupported audio dimensions');
+      throw new Error('A selected recording has unsupported audio dimensions');
     if (!Number.isInteger(take.rootNote) || take.rootNote < 0 || take.rootNote > 127)
       throw new Error(
         instrument === 'drum'
@@ -155,31 +199,71 @@ function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum'
     owned += pcm + 2 * (24 + pcm);
   }
   if (owned > 256 * 1024 * 1024)
-    throw new Error('Preparing these takes would exceed the recorder 256 MiB owned-audio limit');
+    throw new Error('Preparing these recordings would exceed the limit of 256 MiB');
+}
+
+/** Checks the pads of all takes together, so that either all of them can be used or none. */
+function assertPads(
+  takes: readonly { pad?: PadDestination }[],
+  target: RecordingTarget,
+  pads: AppState['drumSamples'],
+) {
+  const own = takes.flatMap(({ pad }) => pad ?? []);
+  if (
+    own.some(({ padIndex }) => !Number.isInteger(padIndex) || padIndex < 0 || padIndex >= DRUM_PADS)
+  )
+    throw new Error('The recording pad target is invalid');
+  const first =
+      target.kind === 'drum' && target.decision !== 'choose-empty' ? target.padIndex : undefined,
+    byHand = own.length < takes.length && first !== undefined ? [first] : [],
+    conflict = own.length
+      ? padConflictText(own, pads, byHand)
+      : byHand.map((padIndex) => replaceBlockedText(pads, { padIndex })).find(Boolean);
+  if (conflict) throw new Error(conflict);
 }
 
 /** Resolves project capacity before encoding source copies where destination limits permit. */
 export async function prepareRecordingApplication(options: {
   instrument: 'drum' | 'multisample';
   takes: readonly RecordingTakeDraft[];
-  state: AppState;
+  state: RecordingProject;
   target: RecordingTarget;
+  /** How many of the takes were agreed to. More places can have become free since. */
+  atMost?: number;
   signal?: AbortSignal;
 }) {
-  validateDrafts(options.takes, options.instrument);
+  validateSelection(options.takes);
   if (options.target.kind !== options.instrument)
     throw new Error('Recording target does not match the instrument');
   let candidates = [...options.takes],
-    retainedIds: string[] = [];
-  if (options.instrument === 'multisample') {
-    const target = options.target as Extract<RecordingTarget, { kind: 'multisample' }>;
+    retainedIds: string[] = [],
+    existingZones = options.state.multisampleFiles;
+  if (options.target.kind === 'multisample') {
+    // First, because a take that stays in review may have any key, and need not be prepared.
+    const places = Math.min(
+      placesForTakes(existingZones.length, options.target.decision === 'replace' ? 1 : 0),
+      options.atMost ?? Infinity,
+    );
+    retainedIds = candidates.slice(places).map((take) => take.id);
+    candidates = candidates.slice(0, places);
+    if (!candidates.length) throw new Error(fullInstrument(existingZones.length).refusal);
+  }
+  validateDrafts(candidates, options.instrument);
+  if (options.instrument === 'drum')
+    assertPads(candidates, options.target, options.state.drumSamples);
+  if (options.target.kind === 'multisample') {
+    const target = options.target;
     const occupiedByNote = new Map(
       options.state.multisampleFiles
         .filter((file) => file.included !== false)
         .map((file) => [file.rootNote, file]),
     );
-    const replace = target.decision === 'replace';
-    if (replace) {
+    const replace = target.decision === 'replace',
+      zone = replace ? target.zone : undefined;
+    if (zone) {
+      const index = chosenZoneIndex(existingZones, zone);
+      existingZones = existingZones.filter((_, other) => other !== index);
+    } else if (replace) {
       const existing = options.state.multisampleFiles.find(
         (file) => file.included !== false && file.rootNote === target.rootNote,
       );
@@ -190,54 +274,42 @@ export async function prepareRecordingApplication(options: {
         ),
         target.expectedOccupants ?? (target.expected ? [target.expected] : undefined),
       );
+      existingZones = existingZones.filter(
+        (file) => file.included === false || file.rootNote !== target.rootNote,
+      );
     }
-    const duplicates = validateMultisampleZones(candidates).conflicts;
+    // A take that goes into a chosen zone uses its key only if that zone is exported.
+    const uses = candidates.map((take, index) =>
+      zone && index === 0 ? { ...take, included: zone.included } : take,
+    );
+    const duplicates = validateMultisampleZones(uses).conflicts;
     if (duplicates.length)
       throw new Error(
         duplicates[0].reason === 'invalid-root'
-          ? 'Invalid root note. Edit the root before adding this take.'
-          : `Root note ${duplicates[0].rootNote} is assigned to more than one selected take`,
+          ? 'Invalid root note. Edit the root before adding this recording.'
+          : `Root note ${duplicates[0].rootNote} is assigned to more than one recording that is ticked`,
       );
-    for (const take of candidates) {
+    for (const take of zone ? candidates.slice(1) : candidates) {
       const occupied = occupiedByNote.get(take.rootNote);
       if (occupied && !(replace && take === candidates[0] && take.rootNote === target.rootNote))
         throw new Error(
           `Root note ${take.rootNote} is occupied. Choose another note or explicitly replace it.`,
         );
     }
-    const remaining = (replace ? 1 : 0) + Math.max(0, 24 - options.state.multisampleFiles.length);
-    retainedIds = candidates.slice(remaining).map((take) => take.id);
-    candidates = candidates.slice(0, remaining);
-    if (!candidates.length)
-      throw new Error(
-        'The multisample has no remaining zone capacity; remove a zone or explicitly replace one',
-      );
   }
   const estimates = candidates.map((take) => ({
     audioBuffer: take.audioBuffer,
     fileSize: 24 + take.audioBuffer.length * take.audioBuffer.numberOfChannels * 4,
     hasSourceFile: true,
   }));
-  let existing = [...options.state.drumSamples, ...options.state.multisampleFiles];
-  if (
-    options.instrument === 'multisample' &&
-    options.target.kind === 'multisample' &&
-    options.target.decision === 'replace'
-  ) {
-    const replacementRoot = options.target.rootNote;
-    existing = [
-      ...options.state.drumSamples,
-      ...options.state.multisampleFiles.filter(
-        (zone) => zone.included === false || zone.rootNote !== replacementRoot,
-      ),
-    ];
-  }
-  planProjectAudioCapacity(existing, estimates);
+  planProjectAudioCapacity([...options.state.drumSamples, ...existingZones], estimates);
   const assets: PreparedRecordingAsset[] = [];
   for (const take of candidates) {
+    // Long takes are read for a while, so the page gets a turn between any two of them.
+    if (assets.length) await new Promise<void>((resolve) => setTimeout(resolve));
     if (options.signal?.aborted) throw new DOMException('Recording Apply canceled', 'AbortError');
     const payload = encodeStoredAudio(take.audioBuffer);
-    const file = new File([payload], filename(take.name), { type: STORED_AUDIO_TYPE });
+    const file = new File([payload], recordingFileName(take.name), { type: STORED_AUDIO_TYPE });
     assets.push({
       section: take.section,
       id: take.id,
@@ -245,8 +317,9 @@ export async function prepareRecordingApplication(options: {
       audioBuffer: take.audioBuffer,
       rootNote: take.rootNote,
       sample: sampleFor(file, take.audioBuffer),
+      pad: take.pad,
+      namedByApp: take.namedByApp,
     });
-    await Promise.resolve();
   }
   return {
     instrument: options.instrument,
@@ -258,15 +331,25 @@ export async function prepareRecordingApplication(options: {
 
 export function finalizeRecordingApplication(
   prepared: PreparedRecordingApplication,
-  state: AppState,
+  state: RecordingProject,
 ) {
   if (!prepared.assets.length) throw new Error('Prepared recording assets are empty');
   if (prepared.instrument === 'drum') {
     const target = prepared.target as Extract<RecordingTarget, { kind: 'drum' }>;
     const drums = [...state.drumSamples];
-    const first = prepared.assets[0];
+    const assignedIds: string[] = [];
+    assertPads(prepared.assets, target, drums);
+    for (const { id, sample, pad } of prepared.assets) {
+      if (!pad) continue;
+      const replaced = padSound(drums, pad.padIndex);
+      if (replaced) drums.push({ ...replaced, isAssigned: false, assignedKey: undefined });
+      drums[pad.padIndex] = { ...sample, isAssigned: true, assignedKey: pad.padIndex };
+      assignedIds.push(id);
+    }
+    const others = prepared.assets.filter(({ pad }) => !pad),
+      first = others[0];
     let start = 0;
-    if (target.padIndex !== undefined) {
+    if (first && target.padIndex !== undefined) {
       if (!Number.isInteger(target.padIndex) || target.padIndex < 0 || target.padIndex >= 24)
         throw new Error('The recording pad target is invalid');
       const current = drums[target.padIndex];
@@ -274,11 +357,7 @@ export function finalizeRecordingApplication(
         assertIdentity(current, target.expected, 'The drum replacement target');
         if (current?.isLoaded)
           drums.push({ ...current, isAssigned: false, assignedKey: undefined });
-        drums[target.padIndex] = {
-          ...first.sample,
-          isAssigned: true,
-          assignedKey: target.padIndex,
-        };
+        drums[target.padIndex] = onPad(first, target.padIndex);
         start = 1;
       } else if (target.decision !== 'choose-empty') {
         if (current?.isLoaded)
@@ -291,20 +370,16 @@ export function finalizeRecordingApplication(
             current?.file !== target.expected.file)
         )
           throw new Error('The target pad changed while recordings were preparing.');
-        drums[target.padIndex] = {
-          ...first.sample,
-          isAssigned: true,
-          assignedKey: target.padIndex,
-        };
+        drums[target.padIndex] = onPad(first, target.padIndex);
         start = 1;
       }
     }
-    const assignedIds: string[] = [];
     if (start) assignedIds.push(first.id);
-    for (const asset of prepared.assets.slice(start)) {
-      const empty = drums.slice(0, 24).findIndex((sample) => !sample?.isLoaded);
-      if (empty >= 0) {
-        drums[empty] = { ...asset.sample, isAssigned: true, assignedKey: empty };
+    for (const asset of others.slice(start)) {
+      // Looked at again for each, because the one before took a pad.
+      const [empty] = freePads(drums);
+      if (empty !== undefined) {
+        drums[empty] = onPad(asset, empty);
         assignedIds.push(asset.id);
       } else drums.push({ ...asset.sample, isAssigned: false, assignedKey: undefined });
     }
@@ -320,7 +395,14 @@ export function finalizeRecordingApplication(
   }
   const target = prepared.target as Extract<RecordingTarget, { kind: 'multisample' }>;
   let multis = [...state.multisampleFiles];
-  if (target.decision === 'replace') {
+  const zone = target.decision === 'replace' ? target.zone : undefined;
+  if (zone) {
+    const index = chosenZoneIndex(multis, zone);
+    multis[index] = {
+      ...toMultisample({ ...prepared.assets[0], rootNote: zone.rootNote }, state.midiNoteMapping),
+      included: zone.included,
+    };
+  } else if (target.decision === 'replace') {
     const occupants = occupiedRootIndices(multis, target.rootNote ?? -1);
     const index = occupants[0] ?? -1;
     assertIdentity(multis[index], target.expected, 'The multisample replacement target');
@@ -331,34 +413,41 @@ export function finalizeRecordingApplication(
     for (const occupied of [...occupants].reverse()) multis.splice(occupied, 1);
   }
   const checkedZones = [...multis];
-  const capacity = Math.max(0, Math.max(24, state.multisampleFiles.length) - multis.length);
+  const capacity = placesForTakes(
+    state.multisampleFiles.length,
+    state.multisampleFiles.length - multis.length,
+  );
+  const inPlace = zone ? 1 : 0;
   const applying: PreparedRecordingAsset[] = [];
   const retained = [...prepared.retainedIds];
-  for (const asset of prepared.assets) {
-    if (!validateMultisampleZones([{ rootNote: asset.rootNote }]).valid)
-      throw new Error('Invalid root note. Edit the root before adding this take.');
-    if (occupiedRootIndices(checkedZones, asset.rootNote).length)
-      throw new Error(
-        `Root note ${asset.rootNote} became occupied while recordings were preparing.`,
-      );
+  for (const asset of prepared.assets.slice(inPlace)) {
+    // Before its key is checked: it stays in review, so nothing has to be right with it yet.
     if (applying.length >= capacity) {
       retained.push(asset.id);
       continue;
     }
+    if (!validateMultisampleZones([{ rootNote: asset.rootNote }]).valid)
+      throw new Error('Invalid root note. Edit the root before adding this recording.');
+    if (occupiedRootIndices(checkedZones, asset.rootNote).length)
+      throw new Error(
+        `Root note ${asset.rootNote} became occupied while recordings were preparing.`,
+      );
     checkedZones.push(toMultisample(asset, state.midiNoteMapping));
     applying.push(asset);
   }
-  multis = [
-    ...multis,
-    ...applying.map((asset) => toMultisample(asset, state.midiNoteMapping)),
-  ].sort((a, b) => b.rootNote - a.rootNote);
+  multis.push(...applying.map((asset) => toMultisample(asset, state.midiNoteMapping)));
+  // Nothing moves when a zone was only given a new recording.
+  if (applying.length) multis.sort((a, b) => b.rootNote - a.rootNote);
+  // The name of the sound that went can be unique now. The other zones keep their crossfade.
+  if (target.decision === 'replace')
+    multis = keepCrossfades(multis, state.importedMultisamplePreset);
   planProjectAudioCapacity([...state.drumSamples, ...multis], []);
   return {
     drumSamples: state.drumSamples,
     multisampleFiles: multis,
-    appliedIds: applying.map((asset) => asset.id),
+    appliedIds: [...prepared.assets.slice(0, inPlace), ...applying].map((asset) => asset.id),
     retainedIds: retained,
-    assignedCount: applying.length,
+    assignedCount: inPlace + applying.length,
     overflowCount: retained.length,
   };
 }

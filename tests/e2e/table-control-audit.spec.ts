@@ -1,11 +1,11 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace } from './workspace-actions';
+import { drumAdvanced, drumSound, gotoWorkspace } from './workspace-actions';
 
 for (const width of [1440, 390]) {
   test(`drum table ${width}px settings Save Cancel and Undo preserve edits`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     const settings = page.getByTitle('settings', { exact: true }).first();
@@ -52,7 +52,7 @@ for (const width of [1440, 390]) {
   test(`drum table ${width}px clear and undo restore a loaded pad`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     const clear = page.getByTitle('clear', { exact: true }).first();
@@ -70,12 +70,17 @@ for (const width of [1440, 390]) {
 
 test('bulk editing all ten demo sounds is one undoable operation', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
   await expect(editor.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
-  if (process.env.PLAYWRIGHT_PRODUCTION === '1')
-    await expect(page.locator('.studio-pwa-notice')).toBeVisible();
+  // The notice that other tabs hold back an update, as the service worker asks for it.
+  await page.evaluate(() =>
+    navigator.serviceWorker.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'OPSTUDIO_UPDATE_BLOCKED_OPEN_TABS' } }),
+    ),
+  );
+  await expect(page.locator('.studio-pwa-notice')).toBeVisible();
   await page.getByRole('button', { name: 'Edit multiple sounds', exact: true }).click();
   await expect(page.locator('.studio-pwa-notice')).not.toBeVisible();
   const dialog = page.getByRole('dialog', { name: 'Bulk edit samples', exact: true });
@@ -93,38 +98,16 @@ test('bulk editing all ten demo sounds is one undoable operation', async ({ page
   }
   await dialog.getByRole('button', { name: 'Apply to 10 samples', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await editor.getByRole('button', { name: 'Sound settings →', exact: true }).click();
-  const options = page.getByRole('dialog', { name: 'Sample options', exact: true });
-  await expect(options.getByRole('combobox', { name: 'Play mode', exact: true })).toHaveValue(
-    'gate',
-  );
-  await expect(
-    options.getByRole('slider', { name: 'Transpose (semitones)', exact: true }),
-  ).toHaveAttribute('aria-valuenow', '12');
-  await expect(options.getByRole('slider', { name: 'Gain (dB)', exact: true })).toHaveAttribute(
-    'aria-valuenow',
-    '-6',
-  );
-  await expect(
-    options.getByRole('slider', { name: 'Pan (−100 left to 100 right)', exact: true }),
-  ).toHaveAttribute('aria-valuenow', '25');
-  await options.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const sound = drumSound(page);
+  const expectSettings = async (mode: string, values: readonly string[]) => {
+    await expect(sound.getByRole('combobox', { name: 'Play mode', exact: true })).toHaveValue(mode);
+    for (const [index, name] of ['Transpose', 'Gain', 'Pan'].entries())
+      await expect(sound.getByRole('slider', { name, exact: true })).toHaveValue(values[index]);
+  };
+  await expectSettings('gate', ['12', '-6', '25']);
   await page
     .getByRole('region', { name: 'Instrument project controls', exact: true })
     .getByRole('button', { name: 'Undo', exact: true })
     .click();
-  await editor.getByRole('button', { name: 'Sound settings →', exact: true }).click();
-  await expect(options.getByRole('combobox', { name: 'Play mode', exact: true })).toHaveValue(
-    'oneshot',
-  );
-  await expect(
-    options.getByRole('slider', { name: 'Transpose (semitones)', exact: true }),
-  ).toHaveAttribute('aria-valuenow', '0');
-  await expect(options.getByRole('slider', { name: 'Gain (dB)', exact: true })).toHaveAttribute(
-    'aria-valuenow',
-    '0',
-  );
-  await expect(
-    options.getByRole('slider', { name: 'Pan (−100 left to 100 right)', exact: true }),
-  ).toHaveAttribute('aria-valuenow', '0');
+  await expectSettings('oneshot', ['0', '0', '0']);
 });

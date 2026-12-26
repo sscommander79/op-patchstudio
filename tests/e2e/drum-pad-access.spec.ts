@@ -1,5 +1,5 @@
 import { expect, test } from './control-audit-test';
-import { openWorkspace } from './workspace-actions';
+import { drumAdvanced, drumSource, openWorkspace } from './workspace-actions';
 
 for (const width of [1440, 1024]) {
   test(`desktop drum workbench keeps both banks beside the editor at ${width}px`, async ({
@@ -75,7 +75,7 @@ for (const width of [1280, 900, 770]) {
     await expect(
       page
         .getByRole('region', { name: 'Focused sample editor', exact: true })
-        .getByText('GUI · key 24', { exact: true }),
+        .getByText('Pad 24, guiro', { exact: true }),
     ).toBeVisible();
     await first.click();
     await expect(
@@ -86,7 +86,7 @@ for (const width of [1280, 900, 770]) {
     await expect(
       page
         .getByRole('region', { name: 'Focused sample editor', exact: true })
-        .getByText('KD1 · key 01', { exact: true }),
+        .getByText('Pad 1, kick', { exact: true }),
     ).toBeVisible();
     await expect(first.locator('.studio-drum-pad-status')).toHaveText('SELECTED');
     await expect(last.locator('.studio-drum-pad-status')).toHaveText('EMPTY');
@@ -96,10 +96,13 @@ for (const width of [1280, 900, 770]) {
       .getByRole('region', { name: 'Focused sample editor', exact: true })
       .getByRole('button', { name: 'Add sounds', exact: true })
       .click();
-    await expect(page.getByRole('button', { name: 'Choose files', exact: true })).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Record a sound record →', exact: true }),
-    ).toBeVisible();
+    for (const name of [
+      'Audio files',
+      'Record a whole kit',
+      'Record one sound',
+      'Slice a recording',
+    ] as const)
+      await expect(drumSource(page, name)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -134,18 +137,18 @@ test('phone bank controls still expose all 24 drum slots', async ({ page }) => {
   await pads.getByRole('button', { name: 'Upper pads 13–24', exact: true }).click();
   await pads.locator('[data-drum-pad="23"]').click();
   const focus = page.getByRole('region', { name: 'Focused sample editor', exact: true });
-  await expect(focus.getByRole('paragraph').filter({ hasText: /^GUI · key 24$/ })).toBeVisible();
+  await expect(focus.getByRole('paragraph').filter({ hasText: /^Pad 24, guiro$/ })).toBeVisible();
   await expect(
     focus.getByRole('heading', { name: 'No sound assigned', exact: true }),
   ).toBeVisible();
-  await expect(focus.getByRole('paragraph').filter({ hasText: /^Empty key$/ })).toBeVisible();
+  await expect(focus.getByRole('paragraph').filter({ hasText: /^Empty pad$/ })).toBeVisible();
   await pads.getByRole('button', { name: 'Lower pads 1–12', exact: true }).click();
   await pads.locator('[data-drum-pad="0"]').click();
-  await expect(focus.getByRole('paragraph').filter({ hasText: /^KD1 · key 01$/ })).toBeVisible();
+  await expect(focus.getByRole('paragraph').filter({ hasText: /^Pad 1, kick$/ })).toBeVisible();
   await expect(
     focus.getByRole('heading', { name: 'No sound assigned', exact: true }),
   ).toBeVisible();
-  await expect(focus.getByRole('paragraph').filter({ hasText: /^Empty key$/ })).toBeVisible();
+  await expect(focus.getByRole('paragraph').filter({ hasText: /^Empty pad$/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -153,7 +156,7 @@ test('loaded labels remain legible on the narrow drum keys', async ({ page }) =>
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await openWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   const loadedLabels = page.locator(
     '.studio-mobile-pad-grid .studio-pad-row--lower [data-pad-state="loaded"] .studio-drum-pad-status',

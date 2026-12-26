@@ -5,11 +5,8 @@ import {
   formatFileSize,
   sanitizeName,
   parseFilename,
-  isPatchSizeValid,
   readWavMetadata,
   findNearestZeroCrossing,
-  NOTE_NAMES,
-  NOTE_OFFSET,
   convertAudioFormat,
   normalizeAudioBuffer,
   cutAudioAtLoopEnd,
@@ -446,6 +443,15 @@ describe('audio utilities', () => {
       expect(generateFilename('Test Kit', '-', 'drum', 23, 'guiro.wav')).toBe('Test-Kit-GUI.wav');
     });
 
+    it('keeps the file name of every pad, which is CL1 for pad 10', () => {
+      const names = Array.from({ length: 25 }, (_, pad) =>
+        generateFilename('K', '-', 'drum', pad, ''),
+      );
+      expect(names.map((name) => name.slice(2, -4)).join(' ')).toBe(
+        'KD1 KD2 SD1 SD2 RIM CLP TB SH CH CL1 OH CAB LT1 RC MT CC HT COW TRI LT2 LC WS HC GUI DRUM25',
+      );
+    });
+
     it('should generate multisample filenames with correct notes', () => {
       expect(generateFilename('Piano', ' ', 'multisample', 60, 'c4.wav')).toBe('Piano C3.wav');
       expect(generateFilename('Bass', '-', 'multisample', 72, 'c4.wav')).toBe('Bass-C4.wav');
@@ -568,29 +574,6 @@ describe('audio utilities', () => {
       const [name2, note2] = parseFilename('Synth 036 064.wav', 'C3');
       expect(name2).toBe('Synth');
       expect(note2).toBe(36); // C2 in MIDI
-    });
-  });
-
-  describe('isPatchSizeValid', () => {
-    const PATCH_SIZE_LIMIT = 8 * 1024 * 1024; // 8MB
-
-    it('should return true for sizes under the limit', () => {
-      expect(isPatchSizeValid(1024 * 1024)).toBe(true); // 1MB
-      expect(isPatchSizeValid(7 * 1024 * 1024)).toBe(true); // 7MB
-    });
-
-    it('should return true for sizes equal to the limit', () => {
-      expect(isPatchSizeValid(PATCH_SIZE_LIMIT)).toBe(true);
-    });
-
-    it('should return false for sizes over the limit', () => {
-      expect(isPatchSizeValid(PATCH_SIZE_LIMIT + 1)).toBe(false);
-      expect(isPatchSizeValid(10 * 1024 * 1024)).toBe(false); // 10MB
-    });
-
-    it('should handle zero and negative values', () => {
-      expect(isPatchSizeValid(0)).toBe(true);
-      expect(isPatchSizeValid(-1)).toBe(true);
     });
   });
 
@@ -788,16 +771,6 @@ describe('audio utilities', () => {
       // With a very small max distance, it should find something within range
       const result = findNearestZeroCrossing(mockBuffer, 0, 'forward', 1);
       expect(result).toBe(0); // Position 0 is already the best within 1 sample distance
-    });
-  });
-
-  describe('constants', () => {
-    it('should have correct NOTE_NAMES array', () => {
-      expect(NOTE_NAMES).toEqual(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']);
-    });
-
-    it('should have correct NOTE_OFFSET array', () => {
-      expect(NOTE_OFFSET).toEqual([33, 35, 24, 26, 28, 29, 31]);
     });
   });
 

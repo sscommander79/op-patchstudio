@@ -1,7 +1,7 @@
 import { test, expect } from './control-audit-test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { gotoWorkspace, expectDrumLoaded } from './workspace-actions';
+import { drumSource, expectDrumLoaded, gotoWorkspace, openDrumSources } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 
 // Independent PCM input: no application encoder or mocked AudioBuffer/state.
@@ -56,10 +56,8 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
   });
   await gotoWorkspace(page, 'drum');
   const design = page.locator('.drum-design'),
-    workflow = page.getByRole('navigation', { name: 'Drum workflow' });
+    toolbar = page.getByRole('region', { name: 'Instrument project controls', exact: true });
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
-  const phase = async (name: string) =>
-    workflow.getByRole('button', { name: new RegExp(`${name}$`) }).click();
   const trim = async () => {
     await design.getByRole('button', { name: 'Trim', exact: true }).click();
     return page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
@@ -70,14 +68,12 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
       contentType: 'image/png',
     });
 
-  await expect(workflow.getByRole('button')).toHaveCount(4);
-  for (const label of ['Add sounds', 'Prepare', 'Try the kit', 'Export'])
-    await expect(workflow.getByRole('button', { name: new RegExp(`${label}$`) })).toBeVisible();
-  await phase('Add sounds');
+  // One screen: no steps, and the sources are one click away.
+  await expect(page.getByRole('navigation', { name: 'Drum workflow' })).toHaveCount(0);
+  await openDrumSources(page);
   const choosing = page.waitForEvent('filechooser');
-  await design.getByRole('button', { name: 'Choose files', exact: true }).click();
+  await drumSource(page, 'Audio files').click();
   await (await choosing).setFiles([wav('kick-approved.wav'), wav('snare-approved.wav', -1)]);
-  await applyAudioImport(page);
   await expectDrumLoaded(page, 2);
   const keyboard = page.getByRole('group', { name: 'Drum keyboard', exact: true });
   await expect(keyboard.locator('.studio-drum-pad')).toHaveCount(24);
@@ -136,7 +132,6 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
   await zoom.getByLabel('Playback end frames', { exact: true }).fill(String(end));
   await zoom.getByRole('button', { name: 'Save markers', exact: true }).click();
   await shot('prepare-real-trim');
-  await phase('Try the kit');
   const startsBefore = await page.evaluate(
     () => Reflect.get(window, '__approvedDrumStarts').length,
   );
@@ -153,8 +148,6 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
     contentType: 'application/json',
   });
   await shot('try-real-audio');
-  await phase('Prepare');
-  await editor.getByRole('button', { name: /^Organize/ }).click();
 
   const replace = async () => {
     const choosing = page.waitForEvent('filechooser');
@@ -169,7 +162,7 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
   await replace();
   await applyAudioImport(page);
   await expect(editor).toContainText('replacement-approved.wav');
-  await design.getByRole('button', { name: 'Undo', exact: true }).click();
+  await toolbar.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(editor).toContainText('kick-approved.wav');
   zoom = await trim();
   await expect(zoom.getByLabel('Playback start frames', { exact: true })).toHaveValue(
@@ -177,24 +170,23 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
   );
   await expect(zoom.getByLabel('Playback end frames', { exact: true })).toHaveValue(String(end));
   await zoom.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await editor.getByRole('button', { name: 'Remove', exact: true }).click();
+  await editor.getByRole('button', { name: 'Remove →', exact: true }).click();
   const confirmation = page.getByRole('dialog', { name: 'confirm action', exact: true });
   await confirmation.getByRole('button', { name: 'cancel', exact: true }).click();
   await expectDrumLoaded(page, 2);
-  await editor.getByRole('button', { name: 'Remove', exact: true }).click();
+  await editor.getByRole('button', { name: 'Remove →', exact: true }).click();
   await confirmation.getByRole('button', { name: 'ok', exact: true }).click();
   await expectDrumLoaded(page, 1);
-  await design.getByRole('button', { name: 'Undo', exact: true }).click();
+  await toolbar.getByRole('button', { name: 'Undo', exact: true }).click();
   await expectDrumLoaded(page, 2);
   await expect(editor).toContainText('kick-approved.wav');
 
-  await phase('Export');
-  await design.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-  await preflight.getByLabel('Instrument name', { exact: true }).fill('Approved drum journey');
+  await toolbar.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await preflight.getByLabel('Name', { exact: true }).fill('Approved drum journey');
   await shot('export-real-preflight');
   const pending = page.waitForEvent('download');
-  await preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+  await preflight.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
   const download = await pending;
   expect(await download.failure()).toBeNull();
   const file = await download.path();
@@ -231,21 +223,28 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
     expect(data.some((value) => value !== 0)).toBe(true);
   }
   await expect(preflight.getByRole('status', { name: 'Preset download status' })).toContainText(
-    'browser created',
+    'browser was asked to save',
   );
   await shot('export-real-complete');
-  await preflight.getByRole('button', { name: 'Return to kit', exact: true }).click();
+  await expect(preflight.getByRole('region', { name: 'Copy to OP-XY' })).toContainText(
+    'a folder named Approved drum journey.preset',
+  );
+  await preflight.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(preflight).toBeHidden();
-  await expect(workflow.getByRole('button', { name: /Prepare$/ })).toHaveAttribute(
-    'aria-current',
-    'step',
+  await expect(
+    toolbar.getByRole('button', { name: 'Download for OP-XY', exact: true }),
+  ).toBeFocused();
+  await expect(toolbar.getByLabel('Instrument name', { exact: true })).toHaveValue(
+    'Approved drum journey',
   );
   await expect(editor).toBeVisible();
   await expectDrumLoaded(page, 2);
   await expect(editor).toContainText('kick-approved.wav');
-  await shot('completion-return-to-prepare');
-  await phase('Export');
-  await design.getByRole('button', { name: 'Overview', exact: true }).click();
+  await shot('completion-return-to-kit');
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: 'Overview', exact: true })
+    .click();
   await page.getByRole('button', { name: 'Open kit', exact: true }).click();
   await expectDrumLoaded(page, 2);
   await keyboard.getByRole('button', { name: 'KD1 drum key A', exact: true }).click();

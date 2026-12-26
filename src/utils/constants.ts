@@ -30,6 +30,7 @@ export const MIDI_CONSTANTS = {
   MAX_NOTE: 127,
   MIN_NOTE: 0,
 } as const;
+export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 // Feature flags
 export const FEATURE_FLAGS = {

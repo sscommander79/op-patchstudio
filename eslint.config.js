@@ -32,7 +32,7 @@ export default tseslint.config([
       'react-refresh/only-export-components': ['error', {
         allowConstantExport: true,
         allowExportNames: [
-          'appReducer', 'initialState', 'useAppContext', 'useProjectHistory',
+          'appReducer', 'initialState', 'useAppContext', 'useProjectHistory', 'useProjectGeneration',
           'triggerRotateOverlay', 'hideRotateOverlay', 'registerOverlayControl',
           'getOrganizeModeLabel', 'getOrganizeModeLabelFull',
           'useDrumSampleSettingsKeyboard',

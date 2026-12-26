@@ -3,6 +3,8 @@ import { MultisampleRootChoiceProvider } from '../../components/multisample/Mult
 import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MultisampleFocusWorkspace } from '../../components/multisample/MultisampleFocusWorkspace';
+import { MultisampleRecordingSettings } from '../../components/multisample/MultisampleRecordingSettings';
+import { useRecordingPreview } from '../../hooks/useRecordingPreview';
 import {
   initialState,
   useAppContext,
@@ -17,9 +19,11 @@ vi.mock('../../context/AppContext', async (importOriginal) => {
 });
 vi.mock('../../hooks/useAudioPlayer');
 vi.mock('../../components/common/SmallWaveform', () => ({
-  SmallWaveform: () => <div>waveform</div>,
+  SmallWaveform: () => null,
 }));
-vi.mock('../../components/common/WaveformZoomModal', () => ({ WaveformZoomModal: () => null }));
+vi.mock('../../components/common/WaveformZoomModal', () => ({
+  WaveformZoomModal: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>editor is open</p> : null),
+}));
 
 const render = (ui: ReactNode) => rtlRender(ui, { wrapper: MultisampleRootChoiceProvider });
 const dispatch = vi.fn(),
@@ -46,6 +50,30 @@ function makeSample(name = 'zone.wav', frames = 8): MultisampleFile {
     isFloat: false,
   };
 }
+/** The recording in view, and its part of Advanced, with the one preview that both use. */
+function Editor({ selectedIndex = 0 }: { selectedIndex?: number }) {
+  const sample = useAppContext().state.multisampleFiles[selectedIndex],
+    preview = useRecordingPreview(sample);
+  return (
+    <>
+      <MultisampleFocusWorkspace
+        selectedIndex={selectedIndex}
+        preview={preview}
+        onSelect={vi.fn()}
+        onReplace={vi.fn()}
+      />
+      {sample && (
+        <MultisampleRecordingSettings
+          selectedIndex={selectedIndex}
+          sample={sample}
+          preview={preview}
+          onRecord={vi.fn()}
+          onClear={vi.fn()}
+        />
+      )}
+    </>
+  );
+}
 function renderFocus(files = [makeSample()], selectedIndex = 0) {
   const state = {
     ...initialState,
@@ -53,23 +81,19 @@ function renderFocus(files = [makeSample()], selectedIndex = 0) {
     multisampleSettings: {
       ...initialState.multisampleSettings,
       loopEnabled: true,
+      loopSetBy: 'chosen' as const,
       loopOnRelease: true,
       gain: 3,
       playmode: 'mono' as const,
       ampEnvelope: { attack: 100, decay: 200, sustain: 20_000, release: 400 },
     },
   } as AppState;
-  vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<typeof useAppContext>);
-  return render(
-    <MultisampleFocusWorkspace
-      selectedIndex={selectedIndex}
-      onSelect={vi.fn()}
-      onBrowse={vi.fn()}
-      onReplace={vi.fn()}
-      onClear={vi.fn()}
-      onRecord={vi.fn()}
-    />,
-  );
+  vi.mocked(useAppContext).mockReturnValue({
+    importPresetFile: vi.fn(async () => {}),
+    state,
+    dispatch,
+  } as ReturnType<typeof useAppContext>);
+  return render(<Editor selectedIndex={selectedIndex} />);
 }
 
 describe('MultisampleFocusWorkspace', () => {
@@ -85,23 +109,30 @@ describe('MultisampleFocusWorkspace', () => {
 
   it('shows the assignment once and changes it without modifying audio or markers', () => {
     renderFocus();
-    expect(screen.getByText('Assigned to C3')).toBeVisible();
+    expect(screen.getByText('Key C3')).toBeVisible();
     expect(screen.queryByRole('spinbutton', { name: 'Root note' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Change assignment' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Assign to key' }), {
+    fireEvent.click(screen.getByRole('button', { name: 'Change key' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Key of this recording' }), {
       target: { value: '69' },
     });
     expect(dispatch).toHaveBeenCalledWith({
       type: 'UPDATE_MULTISAMPLE_FILE',
-      payload: { index: 0, updates: { rootNote: 69, note: 'A3' } },
+      payload: {
+        index: 0,
+        updates: { rootNote: 69, note: 'A3' },
+        expected: vi.mocked(useAppContext).mock.results.at(-1)!.value.state.multisampleFiles[0],
+      },
+      projectGeneration: 0,
     });
-    expect(screen.queryByRole('combobox', { name: 'Assign to key' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: 'Key of this recording' }),
+    ).not.toBeInTheDocument();
   });
   it('does not overwrite a key already assigned to another sample', () => {
     const other = { ...makeSample('other.wav'), rootNote: 69 };
     renderFocus([makeSample(), other]);
-    fireEvent.click(screen.getByRole('button', { name: 'Change assignment' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Assign to key' }), {
+    fireEvent.click(screen.getByRole('button', { name: 'Change key' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Key of this recording' }), {
       target: { value: '69' },
     });
     expect(dispatch).not.toHaveBeenCalled();
@@ -126,16 +157,54 @@ describe('MultisampleFocusWorkspace', () => {
     expect(end).toHaveValue(6);
     expect(dispatch).not.toHaveBeenCalled();
   });
-  it('places the looping switch beside loop points and changes only the loop setting', () => {
+  it('silences its own preview when Trim opens', async () => {
+    renderFocus();
+    playWithADSR.mockResolvedValueOnce('playing');
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+    await waitFor(() => expect(playWithADSR).toHaveBeenCalledTimes(1));
+    const [, noteId, { signal }] = playWithADSR.mock.calls[0];
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
+    expect(screen.queryByText('editor is open')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Trim' }));
+    expect(screen.getByText('editor is open')).toBeInTheDocument();
+    // Released if it sounds already, cancelled if the device is still waking up.
+    expect(releaseNote).toHaveBeenCalledWith(noteId, true);
+    expect(signal.aborted).toBe(true);
+    expect(screen.getByRole('button', { name: 'Listen' })).toBeVisible();
+  });
+  it('plays one preview at a time, wherever it was started', async () => {
+    const sample = makeSample('sustain.wav', 8000),
+      channel = sample.audioBuffer!.getChannelData(0);
+    for (let frame = 1000; frame < 7000; frame++)
+      channel[frame] = Math.sin((2 * Math.PI * frame) / 40) * 0.5;
+    renderFocus([sample]);
+    playWithADSR.mockResolvedValue('playing');
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest start, end and loop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+    await waitFor(() => expect(playWithADSR).toHaveBeenCalledTimes(1));
+    expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Listen to loop' }));
+    await waitFor(() => expect(playWithADSR).toHaveBeenCalledTimes(2));
+    expect(releaseNote).toHaveBeenCalledWith(playWithADSR.mock.calls[0][1], true);
+    // The button in view stops whatever plays, and so does the one of the suggestion.
+    expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Stop' })[0]);
+    expect(releaseNote).toHaveBeenCalledWith(playWithADSR.mock.calls[1][1], true);
+    expect(screen.getByRole('button', { name: 'Listen' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Listen to loop' })).toBeVisible();
+    playWithADSR.mockResolvedValue(undefined);
+  });
+  it('changes only the loop setting with the looping switch, and says what it does', () => {
     renderFocus();
     const toggle = screen.getByRole('switch', { name: 'Looping' });
     expect(toggle).toBeChecked();
-    expect(toggle.closest('fieldset')).toHaveTextContent('Loop start');
+    expect(toggle).toHaveAccessibleDescription(/Counts for all recordings/);
     fireEvent.click(toggle);
     expect(dispatch).toHaveBeenCalledWith({ type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: false });
   });
 
-  it('hides loop points while looping is off and keeps playback help available', () => {
+  it('hides loop points while looping is off and says that they are kept', () => {
     const view = renderFocus();
     const context = vi.mocked(useAppContext).mock.results.at(-1)!.value;
     context.state = {
@@ -143,22 +212,10 @@ describe('MultisampleFocusWorkspace', () => {
       multisampleSettings: { ...context.state.multisampleSettings, loopEnabled: false },
     };
     vi.mocked(useAppContext).mockReturnValue(context);
-    const help = vi.fn();
-    view.rerender(
-      <MultisampleFocusWorkspace
-        onHelpTopic={help}
-        selectedIndex={0}
-        onSelect={vi.fn()}
-        onBrowse={vi.fn()}
-        onReplace={vi.fn()}
-        onClear={vi.fn()}
-        onRecord={vi.fn()}
-      />,
-    );
+    view.rerender(<Editor />);
     expect(screen.queryByRole('spinbutton', { name: /Loop start/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/Your loop points are kept/)).toBeVisible();
-    fireEvent.focus(screen.getByRole('spinbutton', { name: 'Playback start (seconds)' }));
-    expect(help).toHaveBeenCalledWith('inPoint');
+    expect(screen.getByText(/The loop points are kept/)).toBeVisible();
+    expect(screen.getByRole('spinbutton', { name: 'Playback start (seconds)' })).toBeVisible();
   });
 
   it('shows readable times without rounding saved markers on focus and blur', () => {
@@ -190,7 +247,7 @@ describe('MultisampleFocusWorkspace', () => {
 
   it('auditions the selected zone with ADSR and loop settings, then stops explicitly', async () => {
     const view = renderFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Play selected' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
     await waitFor(() =>
       expect(playWithADSR).toHaveBeenCalledWith(
         expect.anything(),
@@ -209,10 +266,10 @@ describe('MultisampleFocusWorkspace', () => {
         }),
       ),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Stop preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(releaseNote).toHaveBeenCalledWith(expect.stringMatching(/^multisample-focus-/), true);
     releaseNote.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Play selected' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
     await waitFor(() => expect(playWithADSR).toHaveBeenCalledTimes(2));
     view.unmount();
     expect(releaseNote).toHaveBeenCalledWith(expect.stringMatching(/^multisample-focus-/), true);
@@ -227,11 +284,11 @@ describe('MultisampleFocusWorkspace', () => {
     for (let frame = 1000; frame < 7000; frame++)
       channel[frame] = Math.sin((2 * Math.PI * frame) / 40) * 0.5;
     renderFocus([sample]);
-    fireEvent.click(screen.getByRole('button', { name: 'Analyze sound' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest start, end and loop' }));
     expect(screen.getByRole('status')).toHaveTextContent(/trim:/i);
     expect(screen.getByRole('status')).toHaveTextContent(/loop:/i);
     expect(dispatch).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview trim' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen to trim' }));
     await waitFor(() =>
       expect(playWithADSR).toHaveBeenCalledWith(
         audio,
@@ -268,9 +325,9 @@ describe('MultisampleFocusWorkspace', () => {
     for (let frame = 1000; frame < 7000; frame++)
       channel[frame] = Math.sin((2 * Math.PI * frame) / 40) * 0.5;
     renderFocus([sample]);
-    fireEvent.click(screen.getByRole('button', { name: 'Analyze sound' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest start, end and loop' }));
     expect(screen.getByRole('button', { name: 'Apply loop' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview loop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen to loop' }));
     await waitFor(() =>
       expect(playWithADSR).toHaveBeenCalledWith(
         audio,
