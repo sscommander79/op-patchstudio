@@ -1,5 +1,17 @@
-import type { AppState } from '../../context/AppContext';
+import type { AppAction, AppState } from '../../context/AppContext';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
+import { validatePresetJson } from '../../utils/presetImport';
+
+/** What the app sends when a patch.json is opened: it is checked, then asked for, then taken over. */
+export function presetImportActions(preset: Record<string, unknown>): AppAction[] {
+  const operationId = 'preset-import';
+  const instrument = preset.type === 'drum' ? 'drum' : 'multisample';
+  const result = validatePresetJson(preset, instrument === 'drum' ? 'drum' : 'multisampler');
+  return [
+    { type: 'BEGIN_PRESET_IMPORT', payload: { operationId } },
+    { type: 'COMMIT_PRESET_IMPORT', payload: { operationId, instrument, result } },
+  ];
+}
 
 // Helper function to create complete multisample settings for tests
 export function createCompleteMultisampleSettings(

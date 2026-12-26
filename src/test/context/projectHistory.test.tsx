@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { presetImportActions } from '../utils/testHelpers';
 import {
   AppContextProvider,
   initialState,
@@ -288,14 +289,17 @@ describe('project history through the real context', () => {
       type: 'RESTORE_SESSION',
       payload: { ...initialState, drumSamples: [], multisampleFiles: [tone] },
     });
-    const first = { regions: [{ sample: 'tone.wav', framecount: 100, 'loop.crossfade': 25 }] };
-    const second = { regions: [{ sample: 'tone.wav', framecount: 100, 'loop.crossfade': 90 }] };
-    send({ type: 'IMPORT_MULTISAMPLE_PRESET', payload: first });
+    const load = (raw: number) =>
+      presetImportActions({
+        type: 'multisampler',
+        regions: [{ sample: 'tone.wav', framecount: 100, 'loop.crossfade': raw }],
+      }).forEach(send);
+    load(25);
     expect(result.current.state.multisampleFiles[0].loopCrossfade).toMatchObject({
       fraction: 0.25,
       importedRaw: 25,
     });
-    send({ type: 'IMPORT_MULTISAMPLE_PRESET', payload: second });
+    load(90);
     expect(result.current.state.multisampleFiles[0].loopCrossfade).toMatchObject({
       fraction: 0.9,
       importedRaw: 90,
@@ -309,7 +313,7 @@ describe('project history through the real context', () => {
       type: 'UPDATE_MULTISAMPLE_FILE',
       payload: { index: 0, updates: { loopCrossfade: { fraction: 0.4 } } },
     });
-    send({ type: 'IMPORT_MULTISAMPLE_PRESET', payload: second });
+    load(90);
     expect(result.current.state.multisampleFiles[0].loopCrossfade).toMatchObject({
       fraction: 0.9,
       importedRaw: 90,

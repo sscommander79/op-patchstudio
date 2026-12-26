@@ -822,47 +822,6 @@ export function noteStringToMidiValue(note: string, mapping: 'C3' | 'C4' = 'C3')
   return (mapping === 'C3' ? (octave + 2) * 12 : (octave + 1) * 12) + semitone;
 }
 
-// Enhanced base template objects for OP-XY patches
-export const baseMultisampleJson = {
-  envelope: {
-    amp: { attack: 0, decay: 0, release: 32767, sustain: 32767 },
-    filter: { attack: 0, decay: 0, release: 0, sustain: 32767 },
-  },
-  fx: {
-    active: false,
-    params: [0, 0, 0, 0, 0, 0, 0, 0],
-    type: 'svf',
-  },
-  lfo: {
-    active: false,
-    params: [0, 0, 0, 0, 0, 0, 0, 0],
-    type: 'element',
-  },
-  octave: 0,
-  platform: 'OP-XY',
-  regions: [],
-  type: 'multisampler',
-  version: 4,
-};
-
-export const baseDrumJson = {
-  engine: {
-    bendrange: 8191,
-    highpass: 0,
-    modulation: {
-      aftertouch: { amount: 16383, target: 0 },
-    },
-    playmode: 'poly',
-    transpose: 0,
-    'velocity.sensitivity': 4915, // ~15% of 32767
-    volume: 26214, // ~80% of 32767
-    width: 0, // 0% stereo width
-  },
-  platform: 'OP-XY',
-  type: 'drum',
-  version: 4,
-};
-
 // Utility functions
 export function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 mb';

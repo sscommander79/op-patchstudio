@@ -481,7 +481,6 @@ export type AppAction =
   | { type: 'REMOVE_NOTIFICATION'; payload: string }
   | { type: 'SET_IMPORTED_DRUM_PRESET'; payload: ImportedPresetJson | null }
   | { type: 'SET_IMPORTED_MULTISAMPLE_PRESET'; payload: ImportedPresetJson | null }
-  | { type: 'IMPORT_MULTISAMPLE_PRESET'; payload: ImportedPresetJson }
   | { type: 'BEGIN_PRESET_IMPORT'; payload: { operationId: string } }
   | {
       type: 'COMMIT_PRESET_IMPORT';
@@ -1920,16 +1919,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         ...state,
         importedMultisamplePreset: action.payload,
         multisampleFiles: associateImportedCrossfades(state.multisampleFiles, action.payload).files,
-      };
-
-    case 'IMPORT_MULTISAMPLE_PRESET':
-      return {
-        ...state,
-        importedMultisamplePreset: action.payload,
-        multisampleSettings: hydrateMultisampleSettings(state.multisampleSettings, action.payload),
-        multisampleFiles: associateImportedCrossfades(state.multisampleFiles, action.payload, {
-          replaceMatched: true,
-        }).files,
       };
 
     case 'BEGIN_PRESET_IMPORT':

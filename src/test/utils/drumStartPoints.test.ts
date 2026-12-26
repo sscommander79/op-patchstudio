@@ -58,8 +58,7 @@ vi.mock('../../utils/valueConversions', () => ({
 
 // Mock JSON imports
 vi.mock('../../utils/jsonImport', () => ({
-  mergeImportedDrumSettings: vi.fn(),
-  mergeImportedMultisampleSettings: vi.fn(),
+  mergeImportedSettings: vi.fn(),
 }));
 
 describe('Drum patch generation with start/end points', () => {
