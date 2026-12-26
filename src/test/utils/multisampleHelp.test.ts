@@ -7,13 +7,9 @@ describe('multisample field guidance', () => {
       expect(markerError(key, valid, 6)).toBeNull();
   });
   it('explains reversed playback and loop points and loops outside playback', () => {
-    expect(markerError('outPoint', { ...valid, outPoint: 0 }, 6)).toMatch(
-      /after playback start/,
-    );
+    expect(markerError('outPoint', { ...valid, outPoint: 0 }, 6)).toMatch(/after playback start/);
     expect(markerError('loopEnd', { ...valid, loopEnd: 1 }, 6)).toMatch(/after loop start/);
-    expect(markerError('loopStart', { ...valid, inPoint: 3 }, 6)).toMatch(
-      /inside the playback/,
-    );
+    expect(markerError('loopStart', { ...valid, inPoint: 3 }, 6)).toMatch(/inside the playback/);
     expect(markerError('outPoint', { ...valid, outPoint: NaN }, 6)).toMatch(
       /within the selected audio/,
     );

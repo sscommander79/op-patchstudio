@@ -290,9 +290,7 @@ describe('MultisampleTool ADSR Integration', () => {
     for (const message of messages)
       expect(alerts.filter((alert) => alert.textContent === message)).toHaveLength(1);
     expect(alerts).toHaveLength(messages.length);
-    expect(screen.getByRole('region', { name: 'Key ranges' })).toHaveTextContent(
-      messages[0],
-    );
+    expect(screen.getByRole('region', { name: 'Key ranges' })).toHaveTextContent(messages[0]);
   });
 
   it('should render multisample tool with keyboard', () => {

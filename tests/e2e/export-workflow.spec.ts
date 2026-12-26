@@ -457,7 +457,9 @@ test('float32 Original export produces PCM24 and keeps its preflight warning on 
     const dialog = page.getByRole('dialog', { name: 'Download for OP-XY' });
     const warning = dialog.getByText(/1 sound is 32-bit float and is changed to 24-bit/);
     await expect(warning).toBeVisible();
-    await expect(warning).toContainText('Too loud in places, which can distort: float.wav (1 value).');
+    await expect(warning).toContainText(
+      'Too loud in places, which can distort: float.wav (1 value).',
+    );
     const event = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
     const download = await event;

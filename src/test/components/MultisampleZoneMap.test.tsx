@@ -82,9 +82,7 @@ describe('Key ranges map', () => {
         expect(screen.getByRole('listitem')).toHaveTextContent(`Conflict · Root ${String(root)}`);
         expect(note).not.toHaveBeenCalled();
         expect(
-          screen
-            .getByRole('region', { name: 'Key ranges' })
-            .querySelectorAll('[data-lokey]'),
+          screen.getByRole('region', { name: 'Key ranges' }).querySelectorAll('[data-lokey]'),
         ).toHaveLength(0);
       } finally {
         note.mockRestore();

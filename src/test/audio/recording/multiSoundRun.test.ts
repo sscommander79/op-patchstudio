@@ -2027,7 +2027,9 @@ describe('what the run says', () => {
       expect.stringMatching(
         /^The recorder does not have room for 2 notes next to what was recorded/,
       ),
-      expect.stringMatching(/^There is not enough space to record 2 notes.*Remove what was recorded/),
+      expect.stringMatching(
+        /^There is not enough space to record 2 notes.*Remove what was recorded/,
+      ),
     ]);
   });
 });

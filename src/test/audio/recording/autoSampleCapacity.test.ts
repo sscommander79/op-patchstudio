@@ -212,7 +212,9 @@ describe('capacity of an automatic run', () => {
     expect(autoSampleRefusal(full)).toMatch(
       /not enough space.*whatever the input rate\. Remove what was recorded first\. /,
     );
-    expect(autoSampleRefusal({ ...unknown, notes: 32, retained: full.retained })).toMatch(/no room for/);
+    expect(autoSampleRefusal({ ...unknown, notes: 32, retained: full.retained })).toMatch(
+      /no room for/,
+    );
   });
 
   it('promises no way out while the rate is unknown', () => {

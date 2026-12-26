@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  downmixStereoToMono,
-  readWavMetadataFromArrayBuffer,
-} from '../../utils/audio';
+import { downmixStereoToMono, readWavMetadataFromArrayBuffer } from '../../utils/audio';
 import { audioBufferToWav } from '../../utils/wavExport';
 import { preflightAudioImport } from '../../utils/audioImportPreflight';
 

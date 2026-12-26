@@ -444,7 +444,9 @@ describe('audio utilities', () => {
     });
 
     it('keeps the file name of every pad, which is CL1 for pad 10', () => {
-      const names = Array.from({ length: 25 }, (_, pad) => generateFilename('K', '-', 'drum', pad, ''));
+      const names = Array.from({ length: 25 }, (_, pad) =>
+        generateFilename('K', '-', 'drum', pad, ''),
+      );
       expect(names.map((name) => name.slice(2, -4)).join(' ')).toBe(
         'KD1 KD2 SD1 SD2 RIM CLP TB SH CH CL1 OH CAB LT1 RC MT CC HT COW TRI LT2 LC WS HC GUI DRUM25',
       );
