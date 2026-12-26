@@ -4,7 +4,7 @@ import {
   saveDrumSettingsAsDefault,
   saveMultisampleSettingsAsDefault,
 } from '../../utils/defaultSettings';
-import { savePresetToLibrary } from '../../utils/libraryUtils';
+import { savePresetToLibrary, suggestPresetName } from '../../utils/libraryUtils';
 import { projectIdentity } from '../../utils/projectHistory';
 import { createProjectSnapshot } from '../../utils/projectSerialization';
 import {
@@ -190,17 +190,42 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
   const saveLibrary = useCallback(async () => {
     setBusy('library');
     setMessage(null);
-    const result = await savePresetToLibrary(state, settings.presetName, instrument);
+    const drum = instrument === 'drum',
+      given = settings.presetName.trim() ? undefined : await suggestPresetName(instrument),
+      presetName = given ?? settings.presetName;
+    const result = await savePresetToLibrary(
+      given === undefined
+        ? state
+        : {
+            ...state,
+            drumSettings: { ...state.drumSettings, ...(drum && { presetName }) },
+            multisampleSettings: { ...state.multisampleSettings, ...(!drum && { presetName }) },
+          },
+      presetName,
+      instrument,
+    );
     setBusy(null);
+    // The project gets the name, as with a download, unless it is another one or has a name by now.
+    const now = currentState.current;
+    if (
+      given !== undefined &&
+      result.success &&
+      now.projectGeneration === state.projectGeneration &&
+      !(drum ? now.drumSettings : now.multisampleSettings).presetName.trim()
+    )
+      dispatch({
+        type: drum ? 'SET_DRUM_PRESET_NAME' : 'SET_MULTISAMPLE_PRESET_NAME',
+        payload: presetName,
+      });
     setMessage(
       result.success
         ? {
             kind: 'status',
-            text: `Saved ${instrument === 'drum' ? 'drum kit' : 'playable instrument'} “${settings.presetName || 'Untitled'}” to the library in this browser.`,
+            text: `Saved ${drum ? 'drum kit' : 'playable instrument'} “${presetName}” to the library in this browser.`,
           }
         : { kind: 'error', text: result.error ?? 'Could not save to the library.' },
     );
-  }, [instrument, settings.presetName, state]);
+  }, [dispatch, instrument, settings.presetName, state]);
 
   // The sources of a drum kit open a backup with the same field.
   useEffect(() => {

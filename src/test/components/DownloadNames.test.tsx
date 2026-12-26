@@ -194,6 +194,27 @@ describe('the one name of a download', () => {
     },
   );
 
+  it.each([
+    ['drum', 'Drum kit'],
+    ['multisample', 'Instrument'],
+  ] as const)(
+    'is given by Save as well to a project without one (%s)',
+    async (instrument, plain) => {
+      await saveInLibrary(plain);
+      fireEvent.click(
+        within(await openWindow(instrument, { presetName: ' ' })).getByRole('button', {
+          name: 'Close',
+        }),
+      );
+      const save = screen.getByRole('button', { name: 'Save' });
+      fireEvent.click(save);
+      expect(await screen.findByText(new RegExp(`“${plain} 2” to the library`))).toBeVisible();
+      expect(projectName()).toBe(`${plain} 2`);
+      const saved = (await indexedDB.getAllPresets()).find(({ name }) => name === `${plain} 2`)!;
+      expect(JSON.stringify(saved.data)).toContain(`"presetName":"${plain} 2"`);
+    },
+  );
+
   it.each(cases)(
     'is the typed one, without a number of the app ($instrument, rename $renameFiles)',
     async ({ instrument, renameFiles }) => {

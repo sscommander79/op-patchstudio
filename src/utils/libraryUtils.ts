@@ -1,6 +1,7 @@
 import { restoreFloatSource } from './floatSource';
 import { indexedDB } from './indexedDB';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
+import { freePresetName } from './presetNames';
 import { sessionStorageIndexedDB } from './sessionStorageIndexedDB';
 import { decodeStoredAudio, restoreSourceFile } from './storedAudio';
 import { keepCrossfades } from './importedCrossfade';
@@ -211,6 +212,21 @@ export async function createLibraryPreset(
         ? drumSamples.length // Now this counts actual loaded samples
         : multisampleFiles.filter((f) => f && f.isLoaded).length,
   };
+}
+
+/** The name for a project without one: the first that no preset in the Library has. */
+export async function suggestPresetName(type: 'drum' | 'multisample'): Promise<string> {
+  const plain = type === 'drum' ? 'Drum kit' : 'Instrument';
+  try {
+    const saved = await indexedDB.getPresetSummaries();
+    return freePresetName(
+      plain,
+      saved.flatMap(({ name }) => (typeof name === 'string' ? [name] : [])),
+    );
+  } catch {
+    // Whether the Library can be used at all, the saving itself finds out.
+    return plain;
+  }
 }
 
 export async function savePresetToLibrary(
