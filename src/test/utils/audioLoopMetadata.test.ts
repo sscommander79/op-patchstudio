@@ -1,4 +1,7 @@
+import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
+import { appReducer, initialState } from '../../context/AppContext';
+import { generateMultisamplePatch } from '../../utils/patchGeneration';
 import { audioBufferToAiff } from '../../utils/aiffExport';
 import { audioBufferToWav } from '../../utils/wavExport';
 import { readWavMetadataFromArrayBuffer } from '../../utils/audio';
@@ -124,5 +127,260 @@ describe('loop metadata uses half-open frame boundaries', () => {
       wav.length,
     );
     expect(wavMetadata.hasLoopData).toBe(false);
+  });
+});
+
+describe('what counts as a loop that the file brings', () => {
+  type Marker = [name: string, position: number];
+  const text = (value: string) => [...value].map((letter) => letter.charCodeAt(0)),
+    word = (value: number) => [(value >> 8) & 255, value & 255],
+    long = (value: number) => [...word(value >>> 16), ...word(value)],
+    part = (id: string, data: number[]) => [...text(id), ...long(data.length), ...data];
+  /** Ten frames, with markers 1, 2, … and a sustain loop from the first to the second of them. */
+  function aiff(markers: Marker[], playMode?: number, instrumentFirst = false) {
+    const mark = part('MARK', [
+        ...word(markers.length),
+        ...markers.flatMap(([name, position], index) => [
+          ...word(index + 1),
+          ...long(position),
+          name.length,
+          ...text(name),
+          ...(name.length % 2 ? [] : [0]),
+        ]),
+      ]),
+      loop = playMode === undefined ? [0, 0, 0] : [playMode, 1, 2],
+      instrument = part('INST', [
+        60,
+        0,
+        0,
+        127,
+        1,
+        127,
+        0,
+        0,
+        ...loop.flatMap(word),
+        ...word(0),
+        ...word(0),
+        ...word(0),
+      ]),
+      body = [
+        ...text('AIFF'),
+        ...part('COMM', [
+          ...word(1),
+          ...long(10),
+          ...word(16),
+          0x40,
+          0x0e,
+          0xbb,
+          0x80,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+        ]),
+        ...(instrumentFirst ? [...instrument, ...mark] : [...mark, ...instrument]),
+        ...part('SSND', Array<number>(28).fill(0)),
+      ];
+    return new Uint8Array([...text('FORM'), ...long(body.length), ...body]);
+  }
+  const read = (file: Uint8Array, name: string) =>
+    readAudioMetadataFromArrayBuffer(exactBuffer(file), name, file.length);
+
+  it.each<[string, Marker[], number | undefined, boolean]>([
+    [
+      'a sustain loop',
+      [
+        ['start', 2],
+        ['end', 8],
+      ],
+      1,
+      true,
+    ],
+    [
+      'one that goes to and fro, up to the last frame',
+      [
+        ['a', 0],
+        ['b', 10],
+      ],
+      2,
+      true,
+    ],
+    [
+      'a sustain loop that is switched off',
+      [
+        ['Loop Start', 2],
+        ['Loop End', 8],
+      ],
+      0,
+      false,
+    ],
+    ['a sustain loop without its end', [['start', 2]], 1, false],
+    [
+      'a sustain loop that ends after the sound',
+      [
+        ['start', 2],
+        ['end', 11],
+      ],
+      1,
+      false,
+    ],
+    [
+      'a sustain loop with its ends the wrong way round',
+      [
+        ['start', 8],
+        ['end', 2],
+      ],
+      1,
+      false,
+    ],
+    ['the marker "Start"', [['Start', 2]], undefined, false],
+    ['the marker "Song start"', [['Song start', 2]], undefined, false],
+    [
+      'the markers "Start" and "End"',
+      [
+        ['Start', 0],
+        ['End', 10],
+      ],
+      undefined,
+      false,
+    ],
+    ['the marker "Loop start" alone', [['Loop start', 2]], undefined, false],
+    [
+      'the markers "Loop start" and "Loop end"',
+      [
+        ['Loop start', 2],
+        ['Loop end', 8],
+      ],
+      undefined,
+      true,
+    ],
+    ['no marker', [], undefined, false],
+  ])('AIFF with %s', async (_, markers, playMode, result) => {
+    expect((await read(aiff(markers, playMode), 'a.aif')).bringsLoop).toBe(result);
+    expect((await read(aiff(markers, playMode, true), 'a.aif')).bringsLoop).toBe(result);
+  });
+  it('changes nothing about where the points of the file go', async () => {
+    const one = await read(aiff([['Song start', 2]]), 'a.aif');
+    expect(one).toMatchObject({ hasLoopData: true, loopStart: 2 / 48_000, loopEnd: 10 / 48_000 });
+  });
+
+  it.each([
+    ['inside the sound', 2, 8, true],
+    ['up to the last frame', 0, 9, true],
+    ['that ends after the sound', 2, 10, false],
+    ['with its ends the wrong way round', 8, 2, false],
+    ['of one frame, whose end is in it', 0, 0, true],
+    ['of the last frame', 9, 9, true],
+  ])('WAV with a loop %s', async (_, first, last, result) => {
+    const file = await bytes(await audioBufferToWav(buffer(10), 16, { loopStart: 0, loopEnd: 10 })),
+      view = new DataView(file.buffer, chunk(file, 'smpl', true).offset);
+    view.setUint32(44, first, true);
+    view.setUint32(48, last, true);
+    const metadata = await read(file, 'a.wav');
+    expect(metadata.bringsLoop).toBe(result);
+    expect(metadata.hasLoopData).toBe(true);
+  });
+  it('WAV with a loop of one frame, as this app writes it', async () => {
+    const file = await bytes(await audioBufferToWav(buffer(10), 16, { loopStart: 5, loopEnd: 6 }));
+    expect(await read(file, 'a.wav')).toMatchObject({
+      bringsLoop: true,
+      loopStart: 5 / 48_000,
+      loopEnd: 6 / 48_000,
+    });
+  });
+  it('WAV whose smpl chunk ends before its loop does brings none', async () => {
+    const file = await bytes(await audioBufferToWav(buffer(10), 16, { loopStart: 2, loopEnd: 8 })),
+      { offset } = chunk(file, 'smpl', true),
+      view = new DataView(file.buffer);
+    expect((await read(file, 'a.wav')).bringsLoop).toBe(true);
+    // The last eight bytes become an empty part of their own. Both ends of the loop are still there.
+    view.setUint32(offset - 4, 52, true);
+    file.set(text('junk'), offset + 52);
+    view.setUint32(offset + 56, 0, true);
+    expect((await read(file, 'a.wav')).bringsLoop).toBe(false);
+  });
+  it.each<[string, Marker[], number | undefined]>([
+    [
+      'a sustain loop',
+      [
+        ['a', 2],
+        ['b', 8],
+      ],
+      1,
+    ],
+    [
+      'a sustain loop beside other names',
+      [
+        ['a', 2],
+        ['b', 8],
+        ['Song start', 1],
+        ['Song end', 9],
+      ],
+      1,
+    ],
+    [
+      'the markers "Loop start" and "Loop end"',
+      [
+        ['Loop start', 2],
+        ['Loop end', 8],
+      ],
+      undefined,
+    ],
+  ])('AIFF loops where its loop is, in both orders of its parts: %s', async (_, markers, mode) => {
+    for (const instrumentFirst of [false, true])
+      expect(await read(aiff(markers, mode, instrumentFirst), 'a.aif')).toMatchObject({
+        hasLoopData: true,
+        bringsLoop: true,
+        loopStart: 2 / 48_000,
+        loopEnd: 8 / 48_000,
+      });
+  });
+  it('AIFF whose points come from another marker than its loop brings none', async () => {
+    const markers: Marker[] = [
+      ['Loop start', 2],
+      ['Loop end', 8],
+      ['Verse start', 5],
+    ];
+    expect(await read(aiff(markers), 'a.aif')).toMatchObject({
+      bringsLoop: false,
+      loopStart: 5 / 48_000,
+      loopEnd: 8 / 48_000,
+    });
+  });
+  it.each([false, true])('AIFF: the export has the frames of the file (%s)', async (first) => {
+    const markers: Marker[] = [
+        ['a', 2],
+        ['b', 8],
+      ],
+      file = aiff(markers, 1, first),
+      metadata = await read(file, 'a.aif'),
+      state = appReducer(initialState, {
+        type: 'LOAD_MULTISAMPLE_FILE',
+        payload: {
+          file: new File([exactBuffer(file)], 'a.aif'),
+          audioBuffer: metadata.audioBuffer,
+          metadata,
+          rootNoteOverride: 60,
+        },
+      }),
+      settings = { ...state.multisampleSettings, sampleRate: 0, bitDepth: 0, channels: 0 },
+      zip = await JSZip.loadAsync(
+        await bytes(await generateMultisamplePatch({ ...state, multisampleSettings: settings })),
+      ),
+      patch = JSON.parse(await zip.file('patch.json')!.async('string'));
+    expect(patch.regions[0]).toMatchObject({
+      'loop.enabled': true,
+      'loop.start': 2,
+      'loop.end': 8,
+    });
+  });
+  it('a file from this app with a loop, and one without', async () => {
+    const loop = { bitDepth: 16 as const, loopStart: 0, loopEnd: 10 };
+    const looped = await bytes(await audioBufferToAiff(buffer(10), loop)),
+      plain = await bytes(await audioBufferToWav(buffer(10), 16, { rootNote: 64 }));
+    expect((await read(looped, 'a.aif')).bringsLoop).toBe(true);
+    expect((await read(plain, 'a.wav')).bringsLoop).toBe(false);
   });
 });

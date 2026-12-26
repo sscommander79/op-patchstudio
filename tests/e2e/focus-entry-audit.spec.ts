@@ -1,5 +1,12 @@
 import { test, expect } from './control-audit-test';
-import { drumAdvanced, drumSource, gotoWorkspace, chooseDrumPadFile } from './workspace-actions';
+import {
+  drumAdvanced,
+  drumSource,
+  gotoWorkspace,
+  chooseDrumPadFile,
+  chooseView,
+  openRecordingSettings,
+} from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 function tone() {
   const n = 4800,
@@ -26,15 +33,15 @@ for (const workspace of ['drum', 'multisample'] as const)
     await gotoWorkspace(page, workspace);
     if (workspace === 'drum') {
       await drumAdvanced(page).click();
-      await page.getByRole('button', { name: 'Table', exact: true }).click();
+      await chooseView(page, 'Table');
       await page.getByTitle('record', { exact: true }).first().click();
       const recorder = page.getByRole('dialog', { name: 'Record one sound', exact: true });
       await expect(recorder).toBeVisible({ timeout: 20_000 });
       await recorder.getByRole('button', { name: 'Close', exact: true }).click();
-      await page.getByRole('button', { name: 'Focus', exact: true }).click();
+      await chooseView(page, 'Focus');
     }
     const importButton = page.getByRole('button', {
-      name: 'Add samples',
+      name: 'Add sounds',
       exact: true,
     });
     const choosing =
@@ -49,7 +56,8 @@ for (const workspace of ['drum', 'multisample'] as const)
         page.getByRole('region', { name: 'Drum pad instrument, 1 of 24 loaded', exact: true }),
       ).toBeVisible();
     if (workspace === 'multisample') {
-      await page.getByRole('button', { name: 'Record at assigned key', exact: true }).click();
+      await openRecordingSettings(page);
+      await page.getByRole('button', { name: 'Record at this key', exact: true }).click();
       const recorder = page.getByRole('dialog', { name: 'Record one sound', exact: true });
       await expect(recorder).toBeVisible({ timeout: 20_000 });
       await recorder.getByRole('button', { name: 'Close', exact: true }).click();
@@ -60,13 +68,13 @@ for (const workspace of ['drum', 'multisample'] as const)
       const slice = page.getByRole('dialog', { name: 'slice audio', exact: true });
       await expect(slice.locator('canvas').first()).toBeVisible();
       await slice.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await page.getByRole('button', { name: 'Table', exact: true }).click();
-      await page.getByRole('button', { name: 'Focus', exact: true }).click();
+      await chooseView(page, 'Table');
+      await chooseView(page, 'Focus');
       await expect(
         page.getByRole('button', { name: 'Slice this sound', exact: true }),
       ).toBeVisible();
     } else {
-      const clear = page.getByRole('button', { name: 'Remove sample', exact: true });
+      const clear = page.getByRole('button', { name: 'Remove', exact: true });
       await clear.click();
       await page.getByRole('button', { name: 'cancel', exact: true }).click();
       await expect(clear).toBeVisible();

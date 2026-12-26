@@ -6,6 +6,7 @@ import {
   multisampleAssignmentPicker,
   openWorkspace,
   instrumentSource,
+  openRecordingSettings,
 } from './workspace-actions';
 
 function tone(name: string, period: number) {
@@ -27,8 +28,7 @@ function tone(name: string, period: number) {
     bytes.writeInt16LE(Math.round(9000 * Math.sin(frame / period)), 44 + frame * 2);
   return { name, mimeType: 'audio/wav', buffer: bytes };
 }
-const zonePicker = (page: Page) =>
-  page.getByRole('combobox', { name: 'Selected multisample zone' });
+const zonePicker = (page: Page) => page.getByRole('combobox', { name: 'Selected recording' });
 const zoneList = async (page: Page) =>
   (await zonePicker(page).getByRole('option').allTextContents()).map((text) =>
     text.replace(/\s+/g, ' ').trim(),
@@ -51,15 +51,16 @@ test('a file replaces the excluded zone that was chosen, on a key it shares, on 
   await assignImportKey(page, 'old.wav', 72);
   await applyAudioImport(page);
   await selectZone(page, 'old.wav');
-  await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
+  await openRecordingSettings(page);
+  await page.getByRole('checkbox', { name: 'Include this recording in the preset' }).uncheck();
   await (await multisampleAssignmentPicker(page)).selectOption('60');
   await expect
     .poll(async () => (await zoneList(page)).sort())
-    .toEqual(['Excluded · old.wav · assigned to C3', 'kept.wav · assigned to C3']);
+    .toEqual(['Not in the preset · old.wav · C3', 'kept.wav · C3']);
   const before = await zoneList(page);
 
   await selectZone(page, 'old.wav');
-  const replace = page.getByRole('button', { name: 'Replace sample', exact: true });
+  const replace = page.getByRole('button', { name: 'Replace', exact: true });
   const chooser = page.waitForEvent('filechooser');
   // By keyboard, which leaves the focus on the button. Safari gives it none for a click.
   await replace.press('Enter');
@@ -82,7 +83,7 @@ test('a file replaces the excluded zone that was chosen, on a key it shares, on 
   await expect(editorHeading(page)).toBeFocused();
   const after = before.map((text) => text.replace('old.wav', 'new.wav'));
   await expect.poll(() => zoneList(page)).toEqual(after);
-  expect(after.find((text) => text.includes('new.wav'))).toMatch(/^Excluded · /);
+  expect(after.find((text) => text.includes('new.wav'))).toMatch(/^Not in the preset · /);
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(() => zoneList(page)).toEqual(before);
@@ -143,7 +144,7 @@ test('keyboard focus moves to the editor heading after a replacement on the page
   await page.getByLabel('choose multisample audio files').setInputFiles(tone('old.wav', 19));
   await assignImportKey(page, 'old.wav', 60);
   await applyAudioImport(page);
-  await expect.poll(() => zoneList(page)).toEqual(['old.wav · assigned to C3']);
+  await expect.poll(() => zoneList(page)).toEqual(['old.wav · C3']);
   await page
     .getByRole('navigation', { name: 'Workspace' })
     .getByRole('button', { name: 'Overview', exact: true })
@@ -167,5 +168,5 @@ test('keyboard focus moves to the editor heading after a replacement on the page
   await dialog.getByRole('button', { name: ADD_SOUNDS }).press('Enter');
   await expect(dialog).toBeHidden();
   await expect(editorHeading(page)).toBeFocused();
-  await expect.poll(() => zoneList(page)).toEqual(['new.wav · assigned to C3']);
+  await expect.poll(() => zoneList(page)).toEqual(['new.wav · C3']);
 });

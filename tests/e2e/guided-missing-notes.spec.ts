@@ -152,6 +152,8 @@ test('guided hardware flow keeps the finished recording, reports the missing not
   // The test note was played with the hold duration, so another one asks for a new test note.
   await openAdvanced(recorder);
   await recorder.getByLabel('Hold duration', { exact: true }).fill('1.5');
+  // A typed number counts when its field is left.
+  await recorder.getByLabel('Hold duration', { exact: true }).press('Tab');
   await expect(recorder.locator('[data-starts-after]')).toHaveText(
     'Play the test note first, then listen to it.',
   );

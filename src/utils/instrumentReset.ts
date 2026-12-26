@@ -32,21 +32,12 @@ export function drumInstrumentResetActions(): AppAction[] {
   ];
 }
 
-/**
- * One undoable batch that returns the multisample instrument to factory values.
- * Files are cleared from the end so every index is still valid when its action runs.
- */
-export function multisampleInstrumentResetActions(fileCount: number): AppAction[] {
+/** One undoable batch that returns the multisample instrument to factory values. */
+export function multisampleInstrumentResetActions(): AppAction[] {
   const d = defaultMultisampleSettings;
   return [
     { type: 'BUMP_PROJECT_GENERATION' },
-    ...Array.from(
-      { length: fileCount },
-      (_, index): AppAction => ({
-        type: 'CLEAR_MULTISAMPLE_FILE',
-        payload: fileCount - index - 1,
-      }),
-    ),
+    { type: 'CLEAR_ALL_MULTISAMPLE_FILES' },
     { type: 'SET_IMPORTED_MULTISAMPLE_PRESET', payload: null },
     { type: 'SET_MULTISAMPLE_PRESET_NAME', payload: d.presetName },
     { type: 'SET_MULTISAMPLE_SAMPLE_RATE', payload: MATCH_ORIGINAL },
@@ -57,8 +48,7 @@ export function multisampleInstrumentResetActions(fileCount: number): AppAction[
     { type: 'SET_MULTISAMPLE_AUTO_ZERO_CROSSING', payload: d.autoZeroCrossing },
     { type: 'SET_MULTISAMPLE_CUT_AT_LOOP_END', payload: d.cutAtLoopEnd },
     { type: 'SET_MULTISAMPLE_GAIN', payload: d.gain },
-    { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: d.loopEnabled },
-    { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: d.loopOnRelease },
+    { type: 'RESET_MULTISAMPLE_LOOP' },
     { type: 'SET_MULTISAMPLE_RENAME_FILES', payload: d.renameFiles },
     { type: 'SET_MULTISAMPLE_FILENAME_SEPARATOR', payload: d.filenameSeparator },
     { type: 'SET_MULTISAMPLE_AUDIO_FORMAT', payload: d.audioFormat },

@@ -15,6 +15,7 @@ import {
   openDrumSources,
   openWorkspace,
   projectAction,
+  chooseView,
 } from './workspace-actions';
 
 /** One second of a plain tone, in which the app hears a clear pitch. */
@@ -155,7 +156,7 @@ test('desktop row multi-chooser is one reviewed batch with collision-free explic
   await lookAtFiles(page);
   await gotoWorkspace(page, 'drum');
   await drumAdvanced(page).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   await page.getByLabel('choose drum row 1 audio files').setInputFiles([
     { name: 'texture.wav', mimeType: 'audio/wav', buffer: await readFile(fixture('original.wav')) },
     { name: 'kick.wav', mimeType: 'audio/wav', buffer: await readFile(fixture('original.wav')) },

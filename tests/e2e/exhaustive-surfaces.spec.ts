@@ -11,6 +11,8 @@ import {
   openAdvanced,
   openDrumAdvanced,
   openWorkspace,
+  chooseView,
+  openEditorAdvanced,
   saveToLibrary,
   instrumentSource,
 } from './workspace-actions';
@@ -481,12 +483,11 @@ async function drumJourney(page: Page, s: Surface) {
 async function multisampleJourney(page: Page, s: Surface) {
   await gotoWorkspace(page, 'multisample');
   await expectMultisampleLoaded(page, 0);
-  const editor = page.getByRole('region', { name: 'Focused multisample editor' });
-  await expect(
-    editor.getByRole('heading', { name: 'Add samples to your instrument' }),
-  ).toBeVisible();
+  const editor = page.getByRole('region', { name: 'Chosen recording' });
+  await expect(editor.getByRole('heading', { name: 'No recordings yet' })).toBeVisible();
   await s.capture('multisample-empty-focus');
   const view = (name: 'Focus' | 'Table') => page.getByRole('button', { name, exact: true });
+  await openEditorAdvanced(page);
   await view('Table').click();
   await expect(view('Table')).toHaveAttribute('aria-pressed', 'true');
   await s.capture('multisample-empty-table');
@@ -496,21 +497,20 @@ async function multisampleJourney(page: Page, s: Surface) {
   await applyAudioImport(page);
   await expectMultisampleLoaded(page, 1);
   await expect(editor).toContainText('gallery-C4.wav');
-  await expect(page.getByRole('complementary', { name: 'Multisampling guide' })).toBeVisible();
   await instrumentName(page).fill('Gallery keys');
   await instrumentName(page).blur();
   await s.capture('multisample-loaded-focus');
 
-  const suggestions = page.getByRole('region', { name: 'Marker suggestions' });
-  await suggestions.getByRole('button', { name: 'Analyze sound', exact: true }).click();
+  const suggestions = page.getByRole('region', { name: 'Suggested start, end and loop' });
+  await suggestions
+    .getByRole('button', { name: 'Suggest start, end and loop', exact: true })
+    .click();
   await expect(suggestions.getByRole('status')).toContainText(/Trim:|No safe trim suggested\./);
   await s.capture('multisample-loop-suggestion');
-  await suggestions.getByRole('button', { name: 'Discard suggestion', exact: true }).click();
+  await suggestions.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(suggestions.getByRole('status')).toHaveCount(0);
 
-  const zoomButton = editor
-    .getByRole('button', { name: 'Zoom and edit waveform', exact: true })
-    .last();
+  const zoomButton = editor.getByRole('button', { name: 'Trim', exact: true });
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   await zoomButton.click();
   const loopStart = zoom.getByLabel('Loop start frames');
@@ -822,7 +822,7 @@ for (const width of [390, 1440] as const) {
         );
       }),
     ).toBeGreaterThan(20);
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await chooseView(page, 'Table');
     await expect(page.getByTitle('settings', { exact: true }).first()).toBeVisible();
     await s.capture('drum-demo-table');
     await page

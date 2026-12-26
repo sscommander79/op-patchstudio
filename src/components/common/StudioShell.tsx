@@ -22,6 +22,7 @@ import {
   OpxyPadMapArt,
   OpxyTracksArt,
 } from './opxy/OpxyLaunchArt';
+import { playableInstrumentsHelp } from '../multisample/playableInstrumentsHelp';
 import type { SliceSourceRequest } from '../drum/SliceAudioModal';
 import { openWork } from '../../utils/openWork';
 
@@ -86,18 +87,8 @@ const topics: HelpTopic[] = [
   },
   {
     id: 'instruments',
-    title: 'Playable instruments',
-    body: 'Add or record one clear note, then play the keys. One recording is enough for the whole keyboard.',
-    parts: [
-      {
-        title: 'The key of a recording',
-        body: 'A recording has its own pitch on its key. Lower keys play it lower, higher keys play it higher. C3 and C4 can both mean note 60, because makers count octaves differently.',
-      },
-      {
-        title: 'More recordings',
-        body: 'Keys far away from a recording can sound less natural. Add recordings of other notes, and each one covers the keys that are nearest to it.',
-      },
-    ],
+    body: 'Make an instrument from one or more recordings of single notes, and play it across the keys.',
+    ...playableInstrumentsHelp,
   },
   {
     id: 'files',

@@ -9,6 +9,7 @@ import {
   expectMultisampleLoaded,
   gotoWorkspace,
   openAdvanced,
+  chooseView,
 } from './workspace-actions';
 
 function wavFixture48k(name = 'loop-C4.wav') {
@@ -94,6 +95,11 @@ test.describe('explicit 48 kHz source-to-44.1 kHz export contract', () => {
     page,
   }) => {
     await uploadMultisample(page);
+    // This file brings no loop, so a new instrument plays it once until a person asks for more.
+    const looping = page.getByRole('switch', { name: 'Looping', exact: true });
+    await expect(looping).not.toBeChecked();
+    await looping.click();
+    await expect(looping).toBeChecked();
     let dialog = await openEditor(page);
     await expect(dialog.getByLabel('Playback start frames')).toHaveValue('0');
     await expect(dialog.getByLabel('Playback end frames')).toHaveValue('4800');
@@ -199,7 +205,7 @@ test('drum table opens the same frame editor and Cancel preserves its markers', 
 }) => {
   await uploadDrum(page);
   await drumAdvanced(page).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   let dialog = await openEditor(page);
   await expect(dialog.getByLabel('Playback start frames')).toHaveValue('0');
   // Source dimensions come from the fixture header, independently of device-rate decoding.
@@ -218,7 +224,7 @@ test('waveform surface in the table opens zoom and Escape preserves existing mar
 }) => {
   await uploadDrum(page);
   await drumAdvanced(page).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   const surface = page.locator('.drum-design canvas').filter({ visible: true }).first();
   await surface.click({ position: { x: 40, y: 20 } });
   const dialog = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });

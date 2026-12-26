@@ -203,6 +203,8 @@ test('the warning fits small screens and large text, and one recording is correc
   // A second run has its own line and button in the same box.
   await dialog.getByLabel('Highest note', { exact: true }).fill('96');
   await dialog.getByLabel('Lowest note', { exact: true }).fill('84');
+  // A typed number counts when its field is left.
+  await dialog.getByLabel('Lowest note', { exact: true }).press('Tab');
   // It begins with another note, which is a new test note.
   await hearTestNote(dialog);
   await startButton(dialog).click();

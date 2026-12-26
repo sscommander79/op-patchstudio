@@ -1146,8 +1146,7 @@ export function VirtualMidiKeyboard({
         </div>
 
         <p className="studio-keyboard-recording-legend">
-          {loadedSamplesCount} / 24 recordings · Orange dots mark original notes. Scroll sideways
-          for more keys.
+          Orange dots mark original notes. Scroll sideways for more keys.
         </p>
         <div
           ref={keyboardScrollRef}

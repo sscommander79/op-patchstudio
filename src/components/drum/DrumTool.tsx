@@ -135,7 +135,9 @@ export function DrumTool({
     if (!gone && selection !== before.selection) return;
     const loaded = drumSamples.flatMap((sample, place) => (sample?.isLoaded ? [place] : [])),
       added = hasArrived
-        ? loaded.find((place) => placeOf(before.drumSamples, drumSamples[place], place) < 0)
+        ? loaded.find(
+            (place) => !before.drumSamples.some((it) => sameSound(it, drumSamples[place])),
+          )
         : undefined,
       moved = placeOf(drumSamples, before.drumSamples[index], index),
       next =
@@ -562,7 +564,7 @@ export function DrumTool({
     setConfirmDialog({
       isOpen: true,
       message:
-        'Reset the whole instrument? This removes all sounds, discards any imported preset data, and resets its name, audio output settings and preset settings to factory values. Back up your project first if you need to keep a copy.',
+        'Reset the whole instrument? This removes all sounds, discards any imported preset data, and resets its name and all its settings to factory values, also those of the download window. Back up your project first if you need to keep a copy.',
       onConfirm: async () => {
         dispatch({ type: 'BATCH_EDIT', payload: drumInstrumentResetActions() });
         await finishCommittedChange('instrument reset');

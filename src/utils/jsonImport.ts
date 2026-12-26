@@ -70,6 +70,15 @@ export function hydrateMultisampleSettings(
   };
   const engine = imported.engine;
 
+  const loops = (Array.isArray(imported.regions) ? imported.regions : []).map(
+    (region: Record<string, unknown> | null) => region?.['loop.enabled'],
+  );
+  // One switch counts for the whole instrument here, so it is on only when every sound says that it loops.
+  if (loops.some((loop) => typeof loop === 'boolean')) {
+    settings.loopEnabled = loops.every((loop) => loop === true);
+    settings.loopSetBy = 'chosen';
+  }
+
   if (typeof imported.name === 'string' && imported.name) settings.presetName = imported.name;
   if (!engine) return settings;
 

@@ -213,6 +213,7 @@ describe('MultisampleTool ADSR Integration', () => {
 
   const defaultState = {
     currentTab: 'multisample',
+    notifications: [],
     multisampleFiles: [
       {
         id: '1',
@@ -307,7 +308,7 @@ describe('MultisampleTool ADSR Integration', () => {
     for (const message of messages)
       expect(alerts.filter((alert) => alert.textContent === message)).toHaveLength(1);
     expect(alerts).toHaveLength(messages.length);
-    expect(screen.getByRole('region', { name: 'Export key ranges' })).toHaveTextContent(
+    expect(screen.getByRole('region', { name: 'Key ranges' })).toHaveTextContent(
       messages[0],
     );
   });
@@ -355,13 +356,13 @@ describe('MultisampleTool ADSR Integration', () => {
     liveState = { ...liveState, multisampleFiles: [high, low] };
     view.rerender(<MultisampleTool />);
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Selected multisample zone' })).toHaveValue('0'),
+      expect(screen.getByRole('combobox', { name: 'Selected recording' })).toHaveValue('0'),
     );
 
     liveState = { ...liveState, multisampleFiles: [low, { ...high, rootNote: 48, note: 'C3' }] };
     view.rerender(<MultisampleTool />);
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Selected multisample zone' })).toHaveValue('1'),
+      expect(screen.getByRole('combobox', { name: 'Selected recording' })).toHaveValue('1'),
     );
     expect(dispatch).toHaveBeenCalledWith({ type: 'SET_SELECTED_MULTISAMPLE', payload: 1 });
   });
@@ -761,12 +762,12 @@ describe('MultisampleTool ADSR Integration', () => {
 
     render(<MultisampleTool />);
 
-    expect(screen.getByRole('region', { name: 'Focused multisample editor' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Change assignment' })).toBeVisible();
-    expect(screen.getByRole('spinbutton', { name: /Loop start/i })).toBeVisible();
-    expect(screen.getByText(/^Preset and performance settings/)).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Chosen recording' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Change key' })).toBeVisible();
     expect(screen.getByTestId('multisample-preset-settings')).not.toBeVisible();
-    fireEvent.click(screen.getByText(/^Preset and performance settings/));
+    expect(screen.getByRole('spinbutton', { name: /Loop start/i })).not.toBeVisible();
+    fireEvent.click(screen.getByText(/^Advanced/));
+    expect(screen.getByRole('spinbutton', { name: /Loop start/i })).toBeVisible();
     expect(screen.getByTestId('multisample-preset-settings')).toBeVisible();
   });
 

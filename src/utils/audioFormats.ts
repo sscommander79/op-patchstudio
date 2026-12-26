@@ -11,7 +11,7 @@ import {
 } from './nativeAudioDecoder';
 import { audioContextManager } from './audioContext';
 import { readWavMetadataFromArrayBuffer } from './audio';
-import { parseCommChunk, parseMarkChunk, parseInstChunk } from './aifParser';
+import { aiffLoop, parseCommChunk, parseMarkChunk, parseInstChunk } from './aifParser';
 
 // Audio format types
 export type AudioFormat = 'wav' | 'aif' | 'aiff' | 'mp3' | 'm4a' | 'ogg' | 'flac';
@@ -32,6 +32,8 @@ export interface AudioMetadata {
   loopStart: number;
   loopEnd: number;
   hasLoopData: boolean;
+  /** Whether the file says that it loops, with both ends of the loop really in it. */
+  bringsLoop?: boolean;
   // Format-specific metadata
   isFloat?: boolean; // Whether audio data is floating point (32-bit float, etc.)
   /** Verified source-container dimensions, when a dedicated parser provides them. */
@@ -90,12 +92,10 @@ async function parseAifMetadata(
     let isFloat = false;
     let compressionType: string | undefined;
     let foundComm = false;
-    let loopStart: number | undefined;
-    let loopEnd: number | undefined;
     let rootNote: number | undefined;
     let ssndOffset = 0;
     let ssndSize = 0;
-    let foundLoopPoints = false;
+    let instOffset: number | undefined;
 
     // Marker table for loop points
     let markersList: Array<{ id: number; position: number; name: string }> = [];
@@ -133,38 +133,12 @@ async function parseAifMetadata(
       // Parse MARK chunk for marker positions (used for loop points)
       if (chunkId === 'MARK') {
         markersList = parseMarkChunk(dataView, bufferCopy, chunkDataOffset);
-        // Check for loop point markers by name (when no INST chunk is present)
-        for (const marker of markersList) {
-          const lowerName = marker.name.toLowerCase();
-          if (lowerName.includes('loop start') || lowerName.includes('start')) {
-            // Markers should be in sample frames - use position directly
-            loopStart = marker.position;
-            foundLoopPoints = true;
-          } else if (lowerName.includes('loop end') || lowerName.includes('end')) {
-            // Markers should be in sample frames - use position directly
-            loopEnd = marker.position;
-            foundLoopPoints = true;
-          }
-        }
       }
 
-      // Parse INST chunk for root note and loop marker references
+      // Parse INST chunk for the root note. Its markers can come after it, so the loop has to wait.
       if (chunkId === 'INST') {
-        // Use the markersList from MARK chunk if available
-        const instChunk = parseInstChunk(dataView, chunkDataOffset, markersList || []);
-        // Get loop points from markers with validation
-        if (instChunk.loopStart !== undefined) {
-          loopStart = instChunk.loopStart;
-          foundLoopPoints = true;
-        }
-        if (instChunk.loopEnd !== undefined) {
-          loopEnd = instChunk.loopEnd;
-          foundLoopPoints = true;
-        }
-        // Calculate root note from base note and detune
-        if (instChunk.rootNote !== undefined) {
-          rootNote = instChunk.rootNote;
-        }
+        instOffset = chunkDataOffset;
+        rootNote = parseInstChunk(dataView, chunkDataOffset, []).rootNote ?? rootNote;
       }
 
       // Store SSND chunk info for audio data extraction
@@ -217,6 +191,9 @@ async function parseAifMetadata(
 
     // Loop points are now used directly without Logic Pro scaling corrections
 
+    const loop = aiffLoop(dataView, instOffset, markersList, numSampleFrames);
+    let { start: loopStart, end: loopEnd } = loop;
+    const foundLoopPoints = loopStart !== undefined || loopEnd !== undefined;
     // Validate and set loop points only if they were found in the file
     if (foundLoopPoints) {
       // Validate loop points are within audio duration
@@ -288,6 +265,7 @@ async function parseAifMetadata(
       loopStart: loopStartSeconds,
       loopEnd: loopEndSeconds,
       hasLoopData: foundLoopPoints,
+      bringsLoop: loop.complete,
       isFloat,
       rootNote: finalRootNote,
       sourceSampleRate: sampleRate,
@@ -403,6 +381,7 @@ export async function readAudioMetadataFromArrayBuffer(
           loopStart: wavMetadata.loopStart,
           loopEnd: wavMetadata.loopEnd,
           hasLoopData: wavMetadata.hasLoopData,
+          bringsLoop: wavMetadata.bringsLoop,
           isFloat: wavMetadata.isFloat,
           sourceSampleRate: wavMetadata.sampleRate,
           sourceChannels: wavMetadata.channels,

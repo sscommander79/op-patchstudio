@@ -220,6 +220,12 @@ for (const appearance of ['field', 'opxy'] as const) {
         }
 
         // High 2: loop toggles keep a visible track and knob in both states, with readable state text.
+        // A new instrument plays its recordings once, so looping has to be switched on first.
+        await expect(settings.locator('#multisample-loop-enabled')).toHaveAttribute(
+          'aria-checked',
+          'false',
+        );
+        await settings.locator('#multisample-loop-enabled_label').click();
         for (const id of ['multisample-loop-enabled', 'multisample-loop-onrelease']) {
           const toggle = settings.locator(`#${id}`),
             toggleLabel = settings.locator(`#${id}_label`);

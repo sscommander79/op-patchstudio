@@ -9,7 +9,7 @@ import {
   type DrumSample,
 } from '../../context/AppContext';
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
-import { freePads, usedUnseenText } from '../../utils/drumPlaces';
+import { freePads, placeOf, usedUnseenText } from '../../utils/drumPlaces';
 import { indexedDB as db } from '../../utils/indexedDB';
 import {
   deserializeLibraryPreset,
@@ -289,4 +289,17 @@ describe('a free pad', () => {
     const moved = appReducer(withSounds(samples), move(0, 9));
     expect(free(moved)).toEqual([1, 3]);
   });
+});
+
+describe('where a sound is that somebody has chosen', () => {
+  const chosen = sound(100),
+    equal = { ...chosen, gain: 3 },
+    other = sound(200);
+  it.each<[string, DrumSample[], number]>([
+    ['the very same one, also when an equal one has its place', [equal, chosen], 1],
+    ['on its place, when it was changed there', [{ ...chosen, gain: 1 }, equal], 0],
+    ['elsewhere, when it is the only one', [other, { ...chosen, gain: 1 }], 1],
+    ['nowhere, when two others are equal to it', [other, equal, { ...chosen, gain: 1 }], -1],
+    ['nowhere, when it is gone', [other], -1],
+  ])('%s', (_, samples, place) => expect(placeOf(samples, chosen, 0)).toBe(place));
 });

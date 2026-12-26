@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { drumAdvanced, drumSound, gotoWorkspace } from './workspace-actions';
+import { drumAdvanced, drumSound, gotoWorkspace, chooseView } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
 
@@ -133,7 +133,7 @@ test('multisample focus changes keep Replace sample stationary at 390px', async 
     buffer,
   });
   await applyAudioImport(page);
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   const root = page.getByPlaceholder('C4 or 60').first();
   const original = await root.inputValue();
   for (const value of ['64', '0', 'Bb4']) {
@@ -147,7 +147,7 @@ test('multisample focus changes keep Replace sample stationary at 390px', async 
   await expect(root).toHaveValue(original);
   const focus = page.getByRole('button', { name: 'Focus', exact: true });
   await focus.click();
-  const replace = page.getByRole('button', { name: 'Replace sample', exact: true });
+  const replace = page.getByRole('button', { name: 'Replace', exact: true });
   await expect(replace).toBeVisible();
   await focus.evaluate((button) => button.focus());
   await expect(focus).toBeFocused();
@@ -232,7 +232,7 @@ test('OP-XY light drum table has a visible Tab focus indicator', async ({ page, 
   await gotoWorkspace(page, 'drum');
   await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   const table = page.locator('.drum-sample-table');
   // Table inputs are file choosers hidden from Tab order. Its row buttons are the keyboard targets.
   await expect(table.locator('input:not([type="file"])')).toHaveCount(0);

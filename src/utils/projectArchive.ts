@@ -2,7 +2,7 @@ import { MINIMUM_SOURCE_SAMPLE_RATE } from './sampleRate';
 import JSZip from 'jszip';
 import type { AppState } from '../context/AppContext';
 import type { SampleData, SessionData } from './indexedDB';
-import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
+import { defaultDrumSettings, storedMultisampleBase } from './defaultSettings';
 import {
   deserializeProject,
   serializeProject,
@@ -134,7 +134,7 @@ function validateLike(value: unknown, template: unknown, label: string): void {
 
 function validateSettings(project: JsonRecord): void {
   validateLike(project.drumSettings, defaultDrumSettings, 'drum settings');
-  validateLike(project.multisampleSettings, defaultMultisampleSettings, 'multisample settings');
+  validateLike(project.multisampleSettings, storedMultisampleBase, 'multisample settings');
   const drum = project.drumSettings as AppState['drumSettings'];
   const multi = project.multisampleSettings as AppState['multisampleSettings'];
   for (const [label, settings] of [
@@ -392,6 +392,8 @@ function validateMultiReference(
   requireSafeInteger(value.rootNote, 0, 127, 'root note');
   if (value.included !== undefined && typeof value.included !== 'boolean')
     throw new Error('Invalid multisample inclusion');
+  if (value.bringsLoop !== undefined && typeof value.bringsLoop !== 'boolean')
+    throw new Error('Invalid multisample loop mark');
   if (value.sourceIdentity !== undefined)
     requireString(value.sourceIdentity, 'multisample source identity', 256);
   for (const key of ['inPoint', 'outPoint', 'loopStart', 'loopEnd'])

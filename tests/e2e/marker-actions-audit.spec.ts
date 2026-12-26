@@ -5,6 +5,7 @@ import {
   gotoWorkspace,
   openAdvanced,
   openDrumAdvanced,
+  openRecordingSettings,
 } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 function tone() {
@@ -41,10 +42,7 @@ for (const workspace of ['drum', 'multisample'] as const)
       await applyAudioImport(page);
     }
     if (workspace === 'drum') await openDrumAdvanced(page);
-    const editor =
-      workspace === 'drum'
-        ? drumSound(page)
-        : page.getByRole('region', { name: 'Focused multisample editor', exact: true });
+    const editor = workspace === 'drum' ? drumSound(page) : await openRecordingSettings(page);
     const start = editor.getByRole('spinbutton', { name: /^Playback start/ });
     const end = editor.getByRole('spinbutton', { name: /^Playback end/ });
     await start.fill('0.002');
@@ -53,11 +51,11 @@ for (const workspace of ['drum', 'multisample'] as const)
     await end.blur();
     const before = [await start.inputValue(), await end.inputValue()];
     if (workspace === 'multisample') {
-      await editor.getByRole('button', { name: 'Analyze sound', exact: true }).click();
-      await editor.getByRole('button', { name: 'Discard suggestion', exact: true }).click();
-      await expect(
-        editor.getByRole('button', { name: 'Discard suggestion', exact: true }),
-      ).toHaveCount(0);
+      await editor
+        .getByRole('button', { name: 'Suggest start, end and loop', exact: true })
+        .click();
+      await editor.getByRole('button', { name: 'Discard', exact: true }).click();
+      await expect(editor.getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
       expect([await start.inputValue(), await end.inputValue()]).toEqual(before);
     }
     const processing = await openAdvanced(page, /Audio output and processing/);

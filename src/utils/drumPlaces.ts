@@ -24,18 +24,29 @@ export function exportedPad(sample: DrumSample, index: number): number | undefin
 
 type Places = readonly (DrumSample | undefined)[];
 
+/** What a sound of a kit or of an instrument is known by. */
+type Audio = Pick<DrumSample, 'isLoaded' | 'file' | 'audioBuffer'>;
 /** Whether both are the same sound, whatever its settings are now, or no sound at all. */
-export const sameSound = (a: DrumSample | undefined, b: DrumSample | undefined) =>
+export const sameSound = (a: Audio | undefined, b: Audio | undefined) =>
   a?.isLoaded && b?.isLoaded
     ? a.file === b.file && a.audioBuffer === b.audioBuffer
     : !a?.isLoaded && !b?.isLoaded;
-/** Where a sound is that was on this place, or -1. */
-export const placeOf = (samples: Places, sound: DrumSample | undefined, was: number) =>
-  !sound?.isLoaded
-    ? -1
-    : sameSound(samples[was], sound)
-      ? was
-      : samples.findIndex((sample) => sameSound(sample, sound));
+/**
+ * Where a sound is that was on this place, or -1: the very same one, or else the one on that place, or else
+ * the only one with this audio. Of two that are equal nobody can say which is meant.
+ */
+export const placeOf = (
+  samples: readonly (Audio | undefined)[],
+  sound: Audio | undefined,
+  was: number,
+) => {
+  if (!sound?.isLoaded) return -1;
+  const itself = samples.indexOf(sound);
+  if (itself >= 0) return itself;
+  if (sameSound(samples[was], sound)) return was;
+  const same = samples.flatMap((sample, place) => (sameSound(sample, sound) ? [place] : []));
+  return same.length === 1 ? same[0] : -1;
+};
 
 /** The place of a sound that the export puts on this pad, although no sound is shown on it. */
 const hiddenUser = (samples: Places, padIndex: number) =>

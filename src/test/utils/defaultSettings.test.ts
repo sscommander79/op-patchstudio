@@ -509,10 +509,10 @@ describe('defaultSettings', () => {
 
       const result = loadMultisampleDefaultSettings();
 
-      expect(result).toEqual({
-        ...defaultMultisampleSettings,
-        ...customSettings,
-      });
+      // They were set by somebody, so no file changes the loop switch.
+      const { loopSetBy, ...standard } = defaultMultisampleSettings;
+      expect(loopSetBy).toBe('files');
+      expect(result).toEqual({ ...standard, ...customSettings });
     });
   });
 

@@ -2,10 +2,12 @@ import { useMultisampleRootChoice } from '../../components/multisample/useMultis
 import type { ReactNode } from 'react';
 import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
 import { useFileUpload } from '../../hooks/useFileUpload';
-import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAppContext } from '../../context/AppContext';
 import { MultisampleFocusWorkspace } from '../../components/multisample/MultisampleFocusWorkspace';
+import { MultisampleRecordingSettings } from '../../components/multisample/MultisampleRecordingSettings';
+import { useRecordingPreview } from '../../hooks/useRecordingPreview';
 import { ExportPreflight } from '../../components/common/ExportPreflight';
 import { duplicateZone, legacyDuplicateState } from '../fixtures/n5aLegacyDuplicates';
 import { MultisampleSampleTable } from '../../components/multisample/MultisampleSampleTable';
@@ -36,16 +38,25 @@ vi.mock('../../hooks/usePatchGeneration', () => ({
 const dispatch = vi.fn();
 const render = (ui: ReactNode) =>
   rtlRender(<MultisampleRootChoiceProvider>{ui}</MultisampleRootChoiceProvider>);
-function focus() {
+function Editor() {
+  const sample = useAppContext().state.multisampleFiles[0],
+    preview = useRecordingPreview(sample);
   return (
-    <MultisampleFocusWorkspace
-      selectedIndex={0}
-      onSelect={vi.fn()}
-      onBrowse={vi.fn()}
-      onReplace={vi.fn()}
-      onClear={vi.fn()}
-      onRecord={vi.fn()}
-    />
+    <>
+      <MultisampleFocusWorkspace
+        selectedIndex={0}
+        preview={preview}
+        onSelect={vi.fn()}
+        onReplace={vi.fn()}
+      />
+      <MultisampleRecordingSettings
+        selectedIndex={0}
+        sample={sample}
+        preview={preview}
+        onRecord={vi.fn()}
+        onClear={vi.fn()}
+      />
+    </>
   );
 }
 beforeEach(() => {
@@ -60,13 +71,13 @@ describe('visible multisample root conflicts', () => {
   it('flags the focus zone and blocks export with both names', () => {
     render(
       <>
-        {focus()}
+        <Editor />
         <ExportPreflight instrument="multisample" onClose={vi.fn()} />
       </>,
     );
     expect(screen.getByRole('img', { name: 'Root-note conflict for legacy-a.wav' })).toBeVisible();
     expect(
-      screen.getByRole('checkbox', { name: 'Include this zone in device export' }),
+      screen.getByRole('checkbox', { name: 'Include this recording in the preset' }),
     ).toBeChecked();
     expect(screen.getByRole('button', { name: 'Download for OP-XY' })).toBeDisabled();
     expect(
@@ -83,18 +94,20 @@ describe('visible multisample root conflicts', () => {
       state,
       dispatch,
     } as unknown as ReturnType<typeof useAppContext>);
-    render(focus());
-    fireEvent.click(screen.getByRole('button', { name: 'Change assignment' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Assign to key' }), {
+    render(<Editor />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change key' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Key of this recording' }), {
       target: { value: '60' },
     });
     expect(screen.getByRole('dialog', { name: 'Root note already assigned' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Replace' })).toBeVisible();
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Replace' }),
+    ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Nearest free key' })).toBeVisible();
     fireEvent.click(screen.getByRole('dialog').querySelector('button[data-initial-focus]')!);
     expect(dispatch).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Change assignment' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Assign to key' }), {
+    fireEvent.click(screen.getByRole('button', { name: 'Change key' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Key of this recording' }), {
       target: { value: '60' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Nearest free key' }));
@@ -147,7 +160,7 @@ it.each([null, NaN, 60.5, -1, 128])(
     }
     render(
       <>
-        {focus()}
+        <Editor />
         <EditInvalid />
       </>,
     );
@@ -155,7 +168,9 @@ it.each([null, NaN, 60.5, -1, 128])(
     expect(screen.queryByText(/Root-note conflict/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Review invalid root'));
     expect(screen.getByRole('dialog', { name: 'Invalid root note' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('dialog')).queryByRole('button', { name: 'Replace' }),
+    ).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Edit the root' }), {
       target: { value: '61' },
     });

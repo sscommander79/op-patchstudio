@@ -2,7 +2,13 @@ import { restoreFloatSource } from './floatSource';
 import { keepCrossfades } from './importedCrossfade';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import type { SessionData, SampleData } from './indexedDB';
-import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
+import {
+  defaultDrumSettings,
+  defaultMultisampleSettings,
+  isUntouchedInstrument,
+  loadMultisampleDefaultSettings,
+  storedMultisampleBase,
+} from './defaultSettings';
 import { decodeStoredAudio, encodeStoredAudio, restoreSourceFile } from './storedAudio';
 import { framesToSeconds, normalizeSecondRanges } from './loopEditing';
 import { serializeAudioBounds } from './audioAssetSerialization';
@@ -122,6 +128,7 @@ export function serializeProject(
         sourceIdentity: s.sourceIdentity,
         rootNote: s.rootNote,
         ...(s.included === undefined ? {} : { included: s.included }),
+        ...(s.bringsLoop && { bringsLoop: true }),
         note: s.note,
         inPoint: bounds.sample.start,
         outPoint: bounds.sample.end,
@@ -182,7 +189,7 @@ export function restoreProjectSettings(data: Partial<SessionData>) {
       },
     },
     multisampleSettings: {
-      ...defaultMultisampleSettings,
+      ...storedMultisampleBase,
       ...data.multisampleSettings,
       ampEnvelope: {
         ...defaultMultisampleSettings.ampEnvelope,
@@ -274,6 +281,7 @@ export async function deserializeProject(
         sourceIdentity: s.sourceIdentity,
         rootNote: s.rootNote,
         ...(s.included === undefined ? {} : { included: s.included }),
+        ...(s.bringsLoop && { bringsLoop: true }),
         note: s.note,
         inPoint: framesToSeconds(bounds.sample.start, decoded.audioBuffer.sampleRate),
         outPoint: framesToSeconds(bounds.sample.end, decoded.audioBuffer.sampleRate),
@@ -283,5 +291,24 @@ export async function deserializeProject(
       };
     }),
   );
-  return { ...restoreProjectSettings(session), drumSamples, multisampleFiles };
+  const settings = restoreProjectSettings(session),
+    { multisampleSettings: stored } = settings;
+  // Every project stores both instruments. One in which nobody has put or set anything, from the time when
+  // looping was on at first, starts as a new one does now.
+  if (
+    !multisampleFiles.length &&
+    !settings.importedMultisamplePreset &&
+    stored.loopEnabled &&
+    !stored.loopSetBy &&
+    isUntouchedInstrument(stored)
+  ) {
+    const { loopEnabled, loopSetBy } = loadMultisampleDefaultSettings();
+    settings.multisampleSettings = {
+      ...stored,
+      loopEnabled,
+      // A standard from before does not say who has set it, and a backup takes no property without a value.
+      ...(loopSetBy && { loopSetBy }),
+    };
+  }
+  return { ...settings, drumSamples, multisampleFiles };
 }

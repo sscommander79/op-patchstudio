@@ -28,7 +28,13 @@ function project(settings: Partial<Settings>): RestoredProject {
   return {
     ...snapshot,
     drumSettings: { ...snapshot.drumSettings, ...keep },
-    multisampleSettings: { ...snapshot.multisampleSettings, ...keep },
+    // Looping is as in every project from before: on, and without a note of who has set it.
+    multisampleSettings: {
+      ...snapshot.multisampleSettings,
+      ...keep,
+      loopEnabled: true,
+      loopSetBy: undefined,
+    },
     drumSamples: [pad],
     multisampleFiles: [duplicateZone('low.wav', 48), duplicateZone('high.wav', 60)],
   };

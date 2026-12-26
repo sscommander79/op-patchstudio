@@ -30,12 +30,12 @@ test('loaded multisample shows export key ranges below the keyboard', async ({ p
   await assignImportKey(page, 'low.wav', 60);
   await assignImportKey(page, 'high.wav', 72);
   await applyAudioImport(page);
-  const region = page.getByRole('region', { name: 'Export key ranges', exact: true });
+  const region = page.getByRole('region', { name: 'Key ranges', exact: true });
   await expect(region).toBeVisible();
   const rows = region.getByRole('listitem');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('low.wav');
-  await expect(rows.nth(0)).toContainText('C-2 (MIDI 0) – C3 (MIDI 60)');
+  await expect(rows.nth(0)).toContainText('C-2 – C3');
   await expect(rows.nth(1)).toContainText('high.wav');
-  await expect(rows.nth(1)).toContainText('C#3 (MIDI 61) – G8 (MIDI 127)');
+  await expect(rows.nth(1)).toContainText('C#3 – G8');
 });

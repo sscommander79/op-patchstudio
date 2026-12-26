@@ -7,8 +7,8 @@ import { WaveformZoomModal } from '../../components/common/WaveformZoomModal';
 import { DrumBulkEditModal } from '../../components/drum/DrumBulkEditModal';
 import { DrumKeyboard } from '../../components/drum/DrumKeyboard';
 import { SliceAudioModal } from '../../components/drum/SliceAudioModal';
-import { MultisampleFocusWorkspace } from '../../components/multisample/MultisampleFocusWorkspace';
-import { MultisampleGuide } from '../../components/multisample/MultisampleGuide';
+import { MultisampleRecordingSettings } from '../../components/multisample/MultisampleRecordingSettings';
+import { playableInstrumentsHelp } from '../../components/multisample/playableInstrumentsHelp';
 import { recordedNoteName } from '../../components/multisample/multisampleHelp';
 import {
   initialState,
@@ -389,36 +389,19 @@ describe('drum editing names and key hints', () => {
 });
 
 describe('multisample teaching', () => {
-  const sample = {
-    name: 'pad.wav',
-    inPoint: 0,
-    outPoint: 2,
-    loopStart: 0.5,
-    loopEnd: 1.5,
-    rootNote: 60,
-  } as MultisampleFile;
-
-  it('keeps optional teaching collapsed once a recording is loaded', () => {
-    const { container } = render(
-      <MultisampleGuide topic={null} sample={sample} loopEnabled={false} multiple={false} />,
-    );
-    expect(container.querySelectorAll('details').length).toBeGreaterThan(2);
-    expect(container.querySelectorAll('details[open]')).toHaveLength(0);
-    expect(screen.getByRole('heading', { name: 'Try your sound' })).toBeInTheDocument();
-    expect(
-      screen.getByText(/farther from the recorded note may sound less natural/),
-    ).toBeInTheDocument();
-    expect(screen.getByText('How do I set good loop points?')).toBeInTheDocument();
-  });
-
-  it('explains the focused loop field and that looping creates no recordings', () => {
-    const { container } = render(
-      <MultisampleGuide topic="loopStart" sample={sample} loopEnabled={false} multiple={false} />,
-    );
-    const context = container.querySelector('.studio-guide-context')!;
-    expect(context).toHaveTextContent('Loop start');
-    expect(context).toHaveTextContent(/does not create new recordings/);
-    expect(context).toHaveTextContent(/Looping is off for this instrument/);
+  it('keeps the teaching of the old guide as one text for Help', () => {
+    const text = playableInstrumentsHelp.parts.map(({ body }) => body).join(' ');
+    for (const taught of [
+      /one clear note/,
+      /Lower keys play it lower, higher keys play it higher/,
+      /far away from it can sound less natural/,
+      /C3 and C4 can both mean note 60/,
+      /good for pads, strings and organs/,
+      /Leave it off for drum hits/,
+      /click at each repeat/,
+      /If the pitch jumps/,
+    ])
+      expect(text).toMatch(taught);
   });
 
   it('names recorded notes in the project octave convention', () => {
@@ -452,78 +435,60 @@ describe('multisample teaching', () => {
       isFloat: false,
     };
   }
-  function renderFocus(
-    loopEnabled: boolean,
-    onApplyLoopAndEnableLooping?: (
-      index: number,
-      loop: Pick<MultisampleFile, 'loopStart' | 'loopEnd'>,
-    ) => void,
-  ) {
+  function suggest(loopEnabled: boolean) {
+    const sample = loopable();
     provideState({
       ...initialState,
-      multisampleFiles: [loopable()],
+      multisampleFiles: [sample],
       multisampleSettings: { ...initialState.multisampleSettings, loopEnabled },
     } as AppState);
     render(
-      <MultisampleFocusWorkspace
+      <MultisampleRecordingSettings
         selectedIndex={0}
-        onSelect={vi.fn()}
-        onBrowse={vi.fn()}
-        onReplace={vi.fn()}
-        onClear={vi.fn()}
+        sample={sample}
+        preview={{ playing: null, play: vi.fn(), stop: vi.fn(), stopSuggestion: vi.fn() }}
         onRecord={vi.fn()}
-        onApplyLoopAndEnableLooping={onApplyLoopAndEnableLooping}
+        onClear={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Analyze sound' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest start, end and loop' }));
   }
+  const points = {
+    type: 'UPDATE_MULTISAMPLE_FILE',
+    payload: {
+      index: 0,
+      updates: { loopStart: expect.any(Number), loopEnd: expect.any(Number) },
+    },
+  };
 
   it('turns looping on only through the action that says so', () => {
-    const enable = vi.fn();
-    renderFocus(false, enable);
-    expect(screen.getByRole('status')).toHaveTextContent(
-      /switches looping on for the whole instrument/,
-    );
+    suggest(false);
+    expect(screen.getByRole('status')).toHaveTextContent(/Turning it on counts for all recordings/);
     fireEvent.click(screen.getByRole('button', { name: 'Apply loop and turn looping on' }));
-    expect(enable).toHaveBeenCalledOnce();
-    expect(enable).toHaveBeenCalledWith(0, {
-      loopStart: expect.any(Number),
-      loopEnd: expect.any(Number),
-    });
-    expect(dispatch).not.toHaveBeenCalled();
+    // Both in one step, so that one Undo takes both back.
+    expect(dispatch.mock.calls).toEqual([
+      [
+        {
+          type: 'BATCH_EDIT',
+          payload: [points, { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: true }],
+        },
+      ],
+    ]);
     expect(screen.queryByRole('button', { name: 'Apply loop' })).not.toBeInTheDocument();
   });
 
-  it('keeps plain Apply loop to markers only while looping is off', () => {
-    const enable = vi.fn();
-    renderFocus(false, enable);
+  it('keeps plain Apply loop to the points only while looping is off', () => {
+    suggest(false);
+    expect(screen.getByRole('status')).toHaveTextContent(/only stores the points/);
     fireEvent.click(screen.getByRole('button', { name: 'Apply loop' }));
-    expect(enable).not.toHaveBeenCalled();
-    expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(dispatch.mock.calls[0][0]).toMatchObject({
-      type: 'UPDATE_MULTISAMPLE_FILE',
-      payload: {
-        index: 0,
-        updates: { loopStart: expect.any(Number), loopEnd: expect.any(Number) },
-      },
-    });
-  });
-
-  it('does not offer the combined action without an owner or when looping is already on', () => {
-    renderFocus(false);
-    expect(
-      screen.queryByRole('button', { name: 'Apply loop and turn looping on' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(
-      /use the Looping switch beside the loop points/,
-    );
+    expect(dispatch.mock.calls).toEqual([[points]]);
   });
 
   it('reports looping as already on instead of offering to switch it', () => {
-    renderFocus(true, vi.fn());
+    suggest(true);
     expect(
       screen.queryByRole('button', { name: 'Apply loop and turn looping on' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(/Looping is on for this instrument/);
+    expect(screen.getByRole('status')).toHaveTextContent(/Looping is on for all recordings/);
   });
 });

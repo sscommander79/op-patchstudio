@@ -1,4 +1,5 @@
 import { MultisampleRootChoiceProvider } from '../components/multisample/MultisampleRootChoiceProvider';
+import { withFileLoops } from '../utils/fileLoops';
 import {
   assignMultisampleZone,
   fullInstrument,
@@ -24,6 +25,7 @@ import { cookieUtils, COOKIE_KEYS } from '../utils/cookies';
 import type { FilenameSeparator } from '../utils/constants';
 import {
   loadDrumDefaultSettings,
+  defaultMultisampleSettings,
   loadMultisampleDefaultSettings,
   loadDrumImportedPreset,
   loadMultisampleImportedPreset,
@@ -123,6 +125,8 @@ export interface MultisampleFile {
   isFloat?: boolean; // Whether sample is 32-bit float format
   /** Stable identity of the original imported source. */
   sourceIdentity?: string;
+  /** Whether its file brought a complete loop. Not said: it did not, or it was stored before that was kept. */
+  bringsLoop?: boolean;
 }
 
 export interface LoopCrossfadeProvenance {
@@ -215,6 +219,11 @@ export interface AppState {
     cutAtLoopEnd: boolean;
     gain: number; // -30 to +20 dB
     loopEnabled: boolean;
+    /**
+     * Who has set `loopEnabled`. While it is the files, it is worked out after every change of them, see
+     * `withFileLoops`. Nothing at all: stored before December 2026.
+     */
+    loopSetBy?: 'files' | 'chosen';
     loopOnRelease: boolean;
     renameFiles: boolean; // Whether to rename files with preset name
     filenameSeparator: FilenameSeparator; // Separator for filename parts
@@ -284,7 +293,12 @@ export type AppAction =
   | { type: 'UNDO' | 'REDO' }
   | { type: 'BUMP_PROJECT_GENERATION' }
   | { type: 'BEGIN_EDIT' | 'END_EDIT' | 'CANCEL_EDIT'; payload: string }
-  | { type: 'BATCH_EDIT'; payload: AppAction[] }
+  | {
+      type: 'BATCH_EDIT';
+      payload: AppAction[];
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | {
       type: 'COMMIT_GUARDED_EDIT';
       payload: {
@@ -330,6 +344,7 @@ export type AppAction =
   | { type: 'SET_MULTISAMPLE_GAIN'; payload: number }
   | { type: 'SET_MULTISAMPLE_LOOP_ENABLED'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE'; payload: boolean }
+  | { type: 'RESET_MULTISAMPLE_LOOP' }
   | { type: 'SET_MULTISAMPLE_PLAYMODE'; payload: 'poly' | 'mono' | 'legato' }
   | { type: 'SET_MULTISAMPLE_TRANSPOSE'; payload: number }
   | { type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY'; payload: number }
@@ -420,10 +435,30 @@ export type AppAction =
         resolution?: RootResolution;
       };
     }
-  | { type: 'CLEAR_MULTISAMPLE_FILE'; payload: number }
+  | {
+      type: 'CLEAR_MULTISAMPLE_FILE';
+      payload: number;
+      /** The recording that was on this place. It is looked for, and without it nothing is removed. */
+      expected?: MultisampleFile;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
+  | {
+      type: 'CLEAR_ALL_MULTISAMPLE_FILES';
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | {
       type: 'UPDATE_MULTISAMPLE_FILE';
-      payload: { index: number; updates: Partial<MultisampleFile>; resolution?: RootResolution };
+      payload: {
+        index: number;
+        updates: Partial<MultisampleFile>;
+        resolution?: RootResolution;
+        /** The recording it is meant for. It can have another place by now, or be gone. */
+        expected?: MultisampleFile;
+      };
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
     }
   | { type: 'REORDER_MULTISAMPLE_FILES'; payload: { fromIndex: number; toIndex: number } }
   | { type: 'SET_SELECTED_MULTISAMPLE'; payload: number | null }
@@ -474,7 +509,12 @@ export type AppAction =
     }
   | { type: 'SET_SESSION_RECOVERY_RESOLVED'; payload: boolean }
   | { type: 'SET_MIDI_NOTE_MAPPING'; payload: 'C3' | 'C4' }
-  | { type: 'UPDATE_ALL_MULTI_SAMPLES'; payload: Partial<MultisampleFile> }
+  | {
+      type: 'UPDATE_ALL_MULTI_SAMPLES';
+      payload: Partial<MultisampleFile>;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | {
       type: 'UPDATE_ALL_DRUM_SAMPLES';
       payload: Partial<DrumSample>;
@@ -599,12 +639,33 @@ const tellOtherProject = (state: AppState): AppState => {
     : { ...state, notifications: [...state.notifications, notice] };
 };
 
+const tellGone = (
+  state: AppState,
+  sound: { name: string } | undefined,
+  where: string,
+): AppState => ({
+  ...state,
+  notifications: [
+    ...state.notifications,
+    {
+      id: crypto.randomUUID(),
+      type: 'error',
+      title: 'changes not saved',
+      message: `“${sound?.name}” is no longer in the ${where}. Nothing was changed.`,
+    },
+  ],
+});
+
 // Enhanced reducer function
 function appReducer(state: AppState, action: AppAction): AppState {
-  return reduceAppState(state, action);
+  // Whatever has changed the recordings, the loop switch follows them here, and nowhere else.
+  return withFileLoops(reduceAppState(state, action));
 }
 function reduceAppState(state: AppState, action: AppAction): AppState {
   switch (action.type) {
+    case 'BATCH_EDIT':
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      return action.payload.reduce(appReducer, state);
     case 'BUMP_PROJECT_GENERATION':
       return {
         ...state,
@@ -800,8 +861,20 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'SET_MULTISAMPLE_LOOP_ENABLED':
       return {
         ...state,
-        multisampleSettings: { ...state.multisampleSettings, loopEnabled: action.payload },
+        multisampleSettings: {
+          ...state.multisampleSettings,
+          loopEnabled: action.payload,
+          loopSetBy: 'chosen',
+        },
       };
+
+    case 'RESET_MULTISAMPLE_LOOP': {
+      const { loopSetBy, loopOnRelease } = defaultMultisampleSettings;
+      return {
+        ...state,
+        multisampleSettings: { ...state.multisampleSettings, loopOnRelease, loopSetBy },
+      };
+    }
 
     case 'SET_MULTISAMPLE_LOOP_ON_RELEASE':
       return {
@@ -1095,19 +1168,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       if (isForOtherProject(state, action)) return tellOtherProject(state);
       const { index: was, updates, expected } = action.payload,
         index = expected ? placeOf(state.drumSamples, expected, was) : was;
-      if (index < 0)
-        return {
-          ...state,
-          notifications: [
-            ...state.notifications,
-            {
-              id: crypto.randomUUID(),
-              type: 'error',
-              title: 'changes not saved',
-              message: `“${expected?.name}” is no longer in the kit. Nothing was changed.`,
-            },
-          ],
-        };
+      if (index < 0) return tellGone(state, expected, 'kit');
       const updatedDrumSamples = [...state.drumSamples];
       updatedDrumSamples[index] = { ...updatedDrumSamples[index], ...updates };
       return { ...state, drumSamples: updatedDrumSamples };
@@ -1663,6 +1724,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         fileSize: action.payload.metadata.fileSize,
         duration: action.payload.metadata.duration, // Use calculated duration from metadata
         isFloat: action.payload.metadata.isFloat,
+        bringsLoop: action.payload.metadata.bringsLoop,
       };
 
       if (action.payload.audioBuffer) {
@@ -1738,10 +1800,16 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       };
     }
 
+    case 'CLEAR_ALL_MULTISAMPLE_FILES':
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      return { ...state, multisampleFiles: [], selectedMultisample: null };
+
     case 'CLEAR_MULTISAMPLE_FILE': {
-      const filteredMultisampleFiles = state.multisampleFiles.filter(
-        (_, index) => index !== action.payload,
-      );
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { payload: was, expected } = action,
+        place = expected ? placeOf(state.multisampleFiles, expected, was) : was;
+      if (place < 0 && expected) return tellGone(state, expected, 'instrument');
+      const filteredMultisampleFiles = state.multisampleFiles.filter((_, index) => index !== place);
       const selected = state.selectedMultisample;
       return {
         ...state,
@@ -1751,7 +1819,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
           : selected == null
             ? null
             : Math.min(
-                Math.max(0, selected - (action.payload < selected ? 1 : 0)),
+                Math.max(0, selected - (place < selected ? 1 : 0)),
                 filteredMultisampleFiles.length - 1,
               ),
       };
@@ -1759,20 +1827,17 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'UPDATE_MULTISAMPLE_FILE': {
       if (action.payload.resolution === 'cancel') return state;
-      const current = state.multisampleFiles[action.payload.index];
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { index: was, expected } = action.payload,
+        place = expected ? placeOf(state.multisampleFiles, expected, was) : was;
+      if (place < 0) return tellGone(state, expected, 'instrument');
+      const current = state.multisampleFiles[place];
       if (!current) return state;
       const updated = { ...current, ...action.payload.updates };
       const updatedMultisampleFiles =
         'rootNote' in action.payload.updates || action.payload.updates.included === true
-          ? assignMultisampleZone(
-              state.multisampleFiles,
-              updated,
-              action.payload.index,
-              action.payload.resolution,
-            )
-          : state.multisampleFiles.map((zone, index) =>
-              index === action.payload.index ? updated : zone,
-            );
+          ? assignMultisampleZone(state.multisampleFiles, updated, place, action.payload.resolution)
+          : state.multisampleFiles.map((zone, index) => (index === place ? updated : zone));
       if (updatedMultisampleFiles === state.multisampleFiles)
         return {
           ...state,
@@ -2106,6 +2171,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'UPDATE_ALL_MULTI_SAMPLES': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       return {
         ...state,
         multisampleFiles: state.multisampleFiles.map((file) => {
@@ -2260,12 +2326,12 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
     const committed = finalizeRecordingApplication(action.payload.prepared, state);
     if (!committed.appliedIds.length)
       throw new Error(fullInstrument(state.multisampleFiles.length).refusal);
-    const candidate = {
+    const candidate = withFileLoops({
       ...state,
       drumSamples: committed.drumSamples,
       multisampleFiles: committed.multisampleFiles,
       selectedMultisample: selectionAfter(state, committed),
-    };
+    });
     validateProjectArchiveMetadata(candidate);
     if (!agreed && !canRetainUndoSnapshot(state, candidate)) return askAboutUndo(state, action);
     return {
@@ -2316,14 +2382,16 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
       throw new Error(
         committed.noRoom ?? 'No reviewed files could be added; the import review is unchanged.',
       );
-    const { drumSamples, multisampleFiles } = committed;
-    if (!agreed && !canRetainUndoSnapshot(state, { ...state, drumSamples, multisampleFiles }))
-      return askAboutUndo(state, action);
-    return {
+    const candidate = withFileLoops({
       ...state,
-      drumSamples,
-      multisampleFiles,
+      drumSamples: committed.drumSamples,
+      multisampleFiles: committed.multisampleFiles,
       selectedMultisample: selectionAfter(state, committed),
+    });
+    validateProjectArchiveMetadata(candidate);
+    if (!agreed && !canRetainUndoSnapshot(state, candidate)) return askAboutUndo(state, action);
+    return {
+      ...candidate,
       importCommitResult: {
         operationId: action.payload.operationId,
         status: 'committed',

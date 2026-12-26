@@ -1,11 +1,12 @@
 import { useMultisampleRootChoice } from './useMultisampleRootChoice';
 import { validateMultisampleZones, zoneConflictLabel } from '../../utils/multisampleZones';
 import React, { useState, useRef } from 'react';
-import { useAppContext, type MultisampleFile } from '../../context/AppContext';
+import { useAppContext } from '../../context/AppContext';
 import { FileDetailsBadges } from '../common/FileDetailsBadges';
 import { SmallWaveform } from '../common/SmallWaveform';
 import { EnhancedTooltip } from '../common/EnhancedTooltip';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
+import { useOpenedSound } from '../../hooks/useOpenedSound';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 
 import { midiNoteToString, noteStringToMidiValue } from '../../utils/audio';
@@ -15,6 +16,7 @@ import {
   INTERNAL_SAMPLE_DRAG_TYPE,
   resolveCapturedTransfer,
 } from '../../utils/externalFileIntake';
+import { loopsByItself } from '../../utils/fileLoops';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
 interface MultisampleSampleTableProps {
@@ -23,6 +25,8 @@ interface MultisampleSampleTableProps {
   onRecordSample: (index: number) => void;
   onFilesSelected: (files: File[]) => void;
   onBrowseFilesRef?: React.MutableRefObject<(() => void) | null>;
+  /** Ends whatever the table plays, for a recorder that opens. */
+  silenceRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 // Theme colour shortcuts for readability
@@ -65,6 +69,7 @@ export function MultisampleSampleTable({
   onRecordSample,
   onFilesSelected,
   onBrowseFilesRef,
+  silenceRef,
 }: MultisampleSampleTableProps) {
   const { state, dispatch } = useAppContext();
   const rootChoice = useMultisampleRootChoice();
@@ -85,6 +90,12 @@ export function MultisampleSampleTable({
   const [isDragOver, setIsDragOver] = useState(false);
   const [zoomModalOpen, setZoomModalOpen] = useState(false);
   const [zoomSampleIndex, setZoomSampleIndex] = useState<number>(0);
+  const closeZoomModal = () => setZoomModalOpen(false);
+  const {
+    sound: zoomed,
+    save: saveZoomed,
+    saveForAll,
+  } = useOpenedSound(zoomModalOpen, zoomSampleIndex, closeZoomModal, 'multisample');
   const [editingNotes, setEditingNotes] = useState<{ [key: number]: string }>({});
   const fileInputRefs = useRef<{ [key: number]: HTMLInputElement | null }>({});
   const browseFileInputRef = useRef<HTMLInputElement>(null);
@@ -314,7 +325,7 @@ export function MultisampleSampleTable({
         playMode: playMode as 'poly' | 'mono' | 'legato',
         velocity: 127, // Full velocity for button clicks
         // Loop settings
-        loopEnabled: state.multisampleSettings.loopEnabled,
+        loopEnabled: loopsByItself(state.multisampleSettings, sample),
         loopOnRelease: state.multisampleSettings.loopOnRelease,
         loopStart: sample.loopStart,
         loopEnd: sample.loopEnd,
@@ -377,47 +388,49 @@ export function MultisampleSampleTable({
     }
   };
 
-  const openZoomModal = (index: number) => {
-    // The editor plays sounds of its own, so nothing from here may go on under it, not even a loop
-    // that is being released.
+  /** Also a loop that is being released. */
+  const silence = () => {
     stopPlayback();
     stopAllNotes();
+  };
+  React.useEffect(() => {
+    if (!silenceRef) return;
+    silenceRef.current = silence;
+    return () => void (silenceRef.current = null);
+  });
+
+  const openZoomModal = (index: number) => {
+    // The editor plays sounds of its own, so nothing from here may go on under it.
+    silence();
     setZoomSampleIndex(index);
     setZoomModalOpen(true);
   };
 
-  const closeZoomModal = () => {
-    setZoomModalOpen(false);
-  };
-
-  const handleZoomSave = (
-    inPoint: number,
-    outPoint: number,
-    loopStart?: number,
-    loopEnd?: number,
-    loopCrossfade?: MultisampleFile['loopCrossfade'],
-  ) => {
-    dispatch({
-      type: 'UPDATE_MULTISAMPLE_FILE',
-      payload: {
-        index: zoomSampleIndex,
-        updates: {
-          inPoint,
-          outPoint,
-          loopStart: loopStart ?? 0,
-          loopEnd: loopEnd ?? state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ?? 0,
-          loopCrossfade,
-        },
-      },
-    });
-  };
-
-  const handleSaveForAll = (payload: Partial<MultisampleFile>) => {
-    dispatch({
-      type: 'UPDATE_ALL_MULTI_SAMPLES',
-      payload,
-    });
-  };
+  const zoomWindow = (
+    <WaveformZoomModal
+      isOpen={zoomModalOpen}
+      onClose={closeZoomModal}
+      audioBuffer={zoomed?.audioBuffer ?? null}
+      initialInPoint={zoomed?.inPoint ?? 0}
+      initialOutPoint={zoomed?.outPoint ?? 0}
+      initialLoopStart={zoomed?.loopStart ?? 0}
+      initialLoopEnd={zoomed?.loopEnd ?? 0}
+      initialCrossfade={zoomed?.loopCrossfade}
+      crossfadeNotice={importedCrossfadeNotice(
+        state.multisampleFiles,
+        state.importedMultisamplePreset,
+      )}
+      onSave={(inPoint, outPoint, loopStart = 0, loopEnd = outPoint, loopCrossfade) =>
+        saveZoomed({ inPoint, outPoint, loopStart, loopEnd, loopCrossfade })
+      }
+      loopEnabled={state.multisampleSettings.loopEnabled}
+      loopOnRelease={state.multisampleSettings.loopOnRelease}
+      ampEnvelope={state.multisampleSettings.ampEnvelope}
+      playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
+      gain={state.multisampleSettings.gain}
+      onSaveForAll={saveForAll}
+    />
+  );
 
   if (isMobile) {
     // Mobile Card Layout - similar to drum tool
@@ -766,35 +779,7 @@ export function MultisampleSampleTable({
             })}
           </div>
         )}
-        <WaveformZoomModal
-          isOpen={zoomModalOpen}
-          onClose={closeZoomModal}
-          audioBuffer={state.multisampleFiles[zoomSampleIndex]?.audioBuffer ?? null}
-          initialInPoint={state.multisampleFiles[zoomSampleIndex]?.inPoint ?? 0}
-          initialOutPoint={
-            state.multisampleFiles[zoomSampleIndex]?.outPoint ??
-            state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
-            0
-          }
-          initialLoopStart={state.multisampleFiles[zoomSampleIndex]?.loopStart ?? 0}
-          initialLoopEnd={
-            state.multisampleFiles[zoomSampleIndex]?.loopEnd ??
-            state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
-            0
-          }
-          initialCrossfade={state.multisampleFiles[zoomSampleIndex]?.loopCrossfade}
-          crossfadeNotice={importedCrossfadeNotice(
-            state.multisampleFiles,
-            state.importedMultisamplePreset,
-          )}
-          onSave={handleZoomSave}
-          loopEnabled={state.multisampleSettings.loopEnabled}
-          loopOnRelease={state.multisampleSettings.loopOnRelease}
-          ampEnvelope={state.multisampleSettings.ampEnvelope}
-          playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
-          gain={state.multisampleSettings.gain}
-          onSaveForAll={handleSaveForAll}
-        />
+        {zoomWindow}
       </div>
     );
   }
@@ -1293,37 +1278,7 @@ export function MultisampleSampleTable({
         )}
       </div>
 
-      {/* Waveform Zoom Modal */}
-      <WaveformZoomModal
-        isOpen={zoomModalOpen}
-        onClose={closeZoomModal}
-        audioBuffer={state.multisampleFiles[zoomSampleIndex]?.audioBuffer ?? null}
-        initialInPoint={state.multisampleFiles[zoomSampleIndex]?.inPoint ?? 0}
-        initialOutPoint={
-          state.multisampleFiles[zoomSampleIndex]?.outPoint ??
-          state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
-          0
-        }
-        initialLoopStart={state.multisampleFiles[zoomSampleIndex]?.loopStart ?? 0}
-        initialLoopEnd={
-          state.multisampleFiles[zoomSampleIndex]?.loopEnd ??
-          state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
-          0
-        }
-        initialCrossfade={state.multisampleFiles[zoomSampleIndex]?.loopCrossfade}
-        crossfadeNotice={importedCrossfadeNotice(
-          state.multisampleFiles,
-          state.importedMultisamplePreset,
-        )}
-        onSave={handleZoomSave}
-        // Pass loop settings for preview playback
-        loopEnabled={state.multisampleSettings.loopEnabled}
-        loopOnRelease={state.multisampleSettings.loopOnRelease}
-        ampEnvelope={state.multisampleSettings.ampEnvelope}
-        playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
-        gain={state.multisampleSettings.gain}
-        onSaveForAll={handleSaveForAll}
-      />
+      {zoomWindow}
     </div>
   );
 }

@@ -8,13 +8,14 @@ import {
   samplesOf,
   type CleanupOptions,
 } from '../../utils/audioCleanup';
+import { placeOf } from '../../utils/drumPlaces';
 import { AccessibleDialog } from './AccessibleDialog';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { processingButtonStyle } from './processingButtonStyle';
 import { UndoLossWarning } from './UndoLossWarning';
 
 const SAMPLES_CHANGED =
-  'Samples changed while Processing was open. Close and reopen it before applying.';
+  'Samples changed while Processing was open, so nothing was cleaned up. Look at what is ticked, then apply again.';
 const PROJECT_CHANGED =
   'The project changed while this question was open. Your samples were not changed. Apply cleanup again to decide.';
 
@@ -73,7 +74,6 @@ export function ProcessingDialog({
   const latestState = useRef(state);
   latestState.current = state;
   const samples = samplesOf(state, instrument);
-  const openingSamples = useRef(samples);
   /** The one running job. Only its owner may offer a result, and aborting it stops the worker. */
   const job = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -83,10 +83,34 @@ export function ProcessingDialog({
   const [selected, setSelected] = useState(
     () => new Set(loaded.some(({ index }) => index === focusedIndex) ? [focusedIndex] : []),
   );
+  /** The cleanup offered to the project and not yet settled, also while its question is open. */
+  const offer = useRef<{
+    operationId: string;
+    count: number;
+    agreed: boolean;
+    samples: typeof samples;
+  } | null>(null);
+  // Sounds can come, go or change places while the window is open. Those that were ticked stay ticked, wherever
+  // they are now, and a running job for them ends. Without any of them there is nothing left that the window
+  // was opened for; only when it was at work, it stays to say why it stopped.
+  const shown = useRef(samples);
+  useLayoutEffect(() => {
+    const before = shown.current;
+    if (before === samples) return;
+    shown.current = samples;
+    const kept = [...selected]
+      .map((index) => placeOf(samples, before[index], index))
+      .filter((place) => place >= 0);
+    if (selected.size && !kept.length && !job.current && !offer.current) onClose();
+    else setSelected(new Set(kept));
+    if (!job.current) return;
+    job.current.abort();
+    job.current = null;
+    setProgress(null);
+    setError(SAMPLES_CHANGED);
+  }, [samples, selected, onClose]);
   const [options, setOptions] = useState<CleanupOptions>({ ...DEFAULT_CLEANUP_OPTIONS });
   const [error, setError] = useState<string | null>(null);
-  /** The cleanup offered to the project and not yet settled, also while its question is open. */
-  const offer = useRef<{ operationId: string; count: number; agreed: boolean } | null>(null);
   const [question, setQuestion] = useState(false);
   const applyButton = useRef<HTMLButtonElement>(null);
   const wasAsked = useRef(false);
@@ -134,16 +158,9 @@ export function ProcessingDialog({
     } else {
       setQuestion(false);
       const samplesNow = samplesOf(latestState.current, instrument);
-      setError(samplesNow === openingSamples.current ? PROJECT_CHANGED : SAMPLES_CHANGED);
+      setError(samplesNow === offered.samples ? PROJECT_CHANGED : SAMPLES_CHANGED);
     }
   }, [receipt, instrument, onApplied, onClose]);
-  useEffect(() => {
-    if (samples === openingSamples.current || !job.current) return;
-    job.current.abort();
-    job.current = null;
-    setProgress(null);
-    setError(SAMPLES_CHANGED);
-  }, [samples]);
   /** Ends the running job or the open question, and says so once. */
   const stop = useCallback(() => {
     const notice = {
@@ -172,10 +189,6 @@ export function ProcessingDialog({
 
   const apply = async () => {
     if (job.current || offer.current) return;
-    if (samples !== openingSamples.current) {
-      setError(SAMPLES_CHANGED);
-      return;
-    }
     if (!valid || !selected.size || !hasOperations) {
       setError('Choose samples and enable at least one valid cleanup operation.');
       return;
@@ -199,7 +212,12 @@ export function ProcessingDialog({
       // is now, not as it was when the job started.
       const current = latestState.current;
       if (!matchesProject(current, action.payload.expected)) throw new Error(SAMPLES_CHANGED);
-      offer.current = { operationId: action.payload.operationId, count: total, agreed: false };
+      offer.current = {
+        operationId: action.payload.operationId,
+        count: total,
+        agreed: false,
+        samples: samplesOf(current, instrument),
+      };
       dispatch(action);
     } catch (failure) {
       if (job.current === controller)

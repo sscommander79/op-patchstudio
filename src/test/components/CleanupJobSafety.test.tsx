@@ -202,12 +202,45 @@ describe('cleanup jobs and the live project', () => {
     const changed = context.state.drumSamples;
     expect(jobs.held[0].signal!.aborted).toBe(true);
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Samples changed while Processing was open. Close and reopen it before applying.',
+      'Samples changed while Processing was open, so nothing was cleaned up. Look at what is ticked, then apply again.',
     );
     await finish();
     expect(context.state.drumSamples).toBe(changed);
     expect(dialog()).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Apply cleanup' })).toBeVisible();
+  });
+
+  const boxes = () =>
+    screen
+      .getAllByRole('checkbox', { name: /^\d+\. / })
+      .map(
+        (box) =>
+          `${box.closest('.cds--form-item')!.textContent} ${(box as HTMLInputElement).checked}`,
+      );
+  it.each<[string, () => AppAction, string[]]>([
+    [
+      'changes places',
+      () => ({ type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex: 0, toIndex: 1 } }),
+      ['1. second.wav false', '2. first.wav true'],
+    ],
+    [
+      'goes, and nothing else is ticked for it',
+      () => ({ type: 'CLEAR_DRUM_SAMPLE', payload: 0 }),
+      ['2. second.wav false'],
+    ],
+  ])('keeps the tick on its sound when that %s during the job', async (_name, change, after) => {
+    const { user } = await startCleanup();
+    expect(boxes()).toEqual(['1. first.wav true', '2. second.wav false']);
+    act(() => context.dispatch(change()));
+    expect(boxes()).toEqual(after);
+    if (!after.some((box) => box.endsWith('true'))) return;
+    const [second, first] = context.state.drumSamples;
+    await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+    await waitFor(() => expect(jobs.held).toHaveLength(2));
+    await finish(1);
+    expect(dialog()).not.toBeInTheDocument();
+    expect(context.state.drumSamples[0]).toBe(second);
+    expect(context.state.drumSamples[1].audioBuffer).not.toBe(first.audioBuffer);
   });
 
   it('refuses a result when an edit is queued that no component has rendered yet', async () => {
@@ -302,6 +335,18 @@ describe('cleanup jobs and the live project', () => {
       expect(screen.getByRole('button', { name: 'Apply cleanup' })).toHaveFocus();
     });
 
+    it('keeps the tick on its sound when that changes places, and a yes changes nothing', async () => {
+      const { user } = await ask();
+      act(() =>
+        context.dispatch({ type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex: 0, toIndex: 1 } }),
+      );
+      const swapped = context.state.drumSamples;
+      expect(boxes()).toEqual(['1. second.wav false', '2. first.wav true']);
+      await applyWithoutUndo(user);
+      expect(context.state.drumSamples).toBe(swapped);
+      expect(screen.getByRole('alert')).toHaveTextContent(/^Samples changed while Processing/);
+      expect(boxes()).toEqual(['1. second.wav false', '2. first.wav true']);
+    });
     it('can be asked again after an unrelated edit, and then applies', async () => {
       const { user, original } = await ask();
       act(() => context.dispatch({ type: 'SET_MULTISAMPLE_GAIN', payload: 3 }));

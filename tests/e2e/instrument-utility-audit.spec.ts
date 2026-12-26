@@ -5,6 +5,7 @@ import {
   expectMultisampleLoaded,
   gotoWorkspace,
   openAdvanced,
+  openEditorAdvanced,
 } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 function tone() {
@@ -39,6 +40,7 @@ for (const workspace of ['drum', 'multisample'] as const)
     } else {
       await page.getByLabel('choose multisample audio files').setInputFiles(tone());
       await applyAudioImport(page);
+      await openEditorAdvanced(page);
     }
     const count = workspace === 'drum' ? 10 : 1,
       prefix = workspace === 'drum' ? 'Drum pad' : 'Multisample';

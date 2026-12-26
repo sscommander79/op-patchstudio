@@ -192,8 +192,11 @@ for (const instrument of ['drum', 'multisample'] as const)
           }, fontSize);
           await openAdvanced(page, /Audio output and processing/);
           const preset = await openAdvanced(page, /Preset and performance settings/);
-          const disclosures = page.locator('details.studio-advanced-disclosure[open]');
-          await expect(disclosures).toHaveCount(2);
+          // A kit has two fold-outs for them. An instrument shows all of it behind its closed line.
+          const disclosures = page.locator(
+            'details.studio-advanced-disclosure[open], .studio-instrument-advanced',
+          );
+          await expect(disclosures).toHaveCount(instrument === 'drum' ? 2 : 1);
           const closedHeaders = disclosures.locator(
             '.studio-settings-section-header[aria-expanded="false"]',
           );
@@ -214,7 +217,7 @@ for (const instrument of ['drum', 'multisample'] as const)
           if (process.env.N9FIX_EVIDENCE_DIR) {
             await mkdir(process.env.N9FIX_EVIDENCE_DIR, { recursive: true });
             for (const [index, disclosure] of (await disclosures.all()).entries()) {
-              await disclosure.locator('summary').scrollIntoViewIfNeeded();
+              await disclosure.scrollIntoViewIfNeeded();
               await page.screenshot({
                 path: path.join(
                   process.env.N9FIX_EVIDENCE_DIR,

@@ -183,6 +183,7 @@ async function setNote(user: ReturnType<typeof userEvent.setup>, id: string, not
   if (changeTake(id).getAttribute('aria-expanded') !== 'true') await user.click(changeTake(id));
   await user.clear(noteField(id));
   await user.type(noteField(id), note);
+  await user.tab();
 }
 /** Hears a good test note, whatever the test has prepared for the recordings after it. */
 async function check(user: ReturnType<typeof userEvent.setup>) {
@@ -1870,6 +1871,20 @@ describe('RecordingModal review workflow', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Start recording' }));
     expect(await arrives(noteField, 'take-4')).toHaveValue(65);
+  });
+
+  it('typing the proposed note answers the question about it', async () => {
+    const user = userEvent.setup();
+    render(<Harness instrument="multisample" />);
+    for (const _ of ['64', '65'])
+      await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    expect(await arrives(noteField, 'take-2')).toHaveValue(65);
+    expect(rowOf('take-2').queryByText(/^Assigned to/)).toBeNull();
+    expect(screen.getByRole('button', { name: ADD })).toBeDisabled();
+    await setNote(user, 'take-2', '65');
+    expect(noteField('take-2')).toHaveValue(65);
+    expect(rowOf('take-2').getByText(/^Assigned to/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
   });
 
   it('binds occupied-note resolution to the first selected take and reserves other tray roots', async () => {

@@ -1,23 +1,38 @@
 import { useEffect, useRef } from 'react';
-import { useAppContext, type DrumSample } from '../context/AppContext';
+import {
+  useAppContext,
+  type AppAction,
+  type DrumSample,
+  type MultisampleFile,
+} from '../context/AppContext';
 import { placeOf } from '../utils/drumPlaces';
 import { windowClosedNotice } from '../utils/windowClosedNotice';
 
+type Sounds = { drum: DrumSample; multisample: MultisampleFile };
+
 /**
- * The drum sound that a window was opened for, until the window closes. Files can arrive meanwhile, so
- * the sound is looked for again each time: `save` changes it where it is when that is reduced, or the
- * project tells that it is gone.
+ * The sound of a kit or an instrument that a window was opened for, until the window closes. Files can
+ * arrive meanwhile, so the sound is looked for again each time: `save` changes it where it is when that
+ * is reduced, or the project tells that it is gone.
  * Another project closes the window, since nothing that is set in it was meant for the new sounds.
  */
-export function useOpenedSound(isOpen: boolean, index: number, onClose: () => void) {
+export function useOpenedSound<Instrument extends keyof Sounds = 'drum'>(
+  isOpen: boolean,
+  index: number,
+  onClose: () => void,
+  instrument: Instrument = 'drum' as Instrument,
+) {
+  type Sound = Sounds[Instrument];
   const { state, dispatch } = useAppContext();
-  const { drumSamples, projectGeneration, notifications } = state;
-  const now = { sound: drumSamples[index] as DrumSample | undefined, index, projectGeneration };
+  const { projectGeneration, notifications } = state,
+    inKit = instrument === 'drum',
+    sounds = (inKit ? state.drumSamples : state.multisampleFiles) as Sound[];
+  const now = { sound: sounds[index] as Sound | undefined, index, projectGeneration };
   const opened = useRef<typeof now | null>(null);
   if (!isOpen) opened.current = null;
   else opened.current ??= now;
   const { sound, index: was, projectGeneration: project } = opened.current ?? now,
-    place = placeOf(drumSamples, sound, was);
+    place = placeOf(sounds, sound, was);
   const close = useRef(onClose);
   close.current = onClose;
   const replaced = project !== projectGeneration,
@@ -29,17 +44,18 @@ export function useOpenedSound(isOpen: boolean, index: number, onClose: () => vo
     if (!isTold)
       dispatch({ type: 'ADD_NOTIFICATION', payload: windowClosedNotice(projectGeneration) });
   }, [replaced, isTold, projectGeneration, dispatch]);
-  const save = (updates: Partial<DrumSample>) =>
+  // The type of the action and the kind of the sound are chosen by the same word.
+  const save = (updates: Partial<Sound>) =>
     dispatch({
-      type: 'UPDATE_DRUM_SAMPLE',
+      type: inKit ? 'UPDATE_DRUM_SAMPLE' : 'UPDATE_MULTISAMPLE_FILE',
       payload: { index: was, updates, expected: sound },
       projectGeneration: project,
-    });
-  const saveForAll = (updates: Partial<DrumSample>) =>
+    } as AppAction);
+  const saveForAll = (updates: Partial<Sound>) =>
     dispatch({
-      type: 'UPDATE_ALL_DRUM_SAMPLES',
+      type: inKit ? 'UPDATE_ALL_DRUM_SAMPLES' : 'UPDATE_ALL_MULTI_SAMPLES',
       payload: updates,
       projectGeneration: project,
-    });
-  return { sound: place >= 0 ? drumSamples[place] : sound, save, saveForAll };
+    } as AppAction);
+  return { sound: place >= 0 ? sounds[place] : sound, save, saveForAll };
 }

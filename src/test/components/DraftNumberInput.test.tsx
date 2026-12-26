@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { DraftNumberInput } from '../../components/common/DraftNumberInput';
 function Harness() {
   const [value, setValue] = useState(-12);
@@ -41,4 +41,42 @@ it('restores a cleared value and bounds an out-of-range typed value on blur', as
   await user.type(input, '99');
   await user.tab();
   expect(input).toHaveValue(20);
+});
+it('stores a number once it is finished, not its first digits', async () => {
+  const user = userEvent.setup(),
+    stored = vi.fn();
+  render(
+    <DraftNumberInput aria-label="Note" min={0} max={127} value={60} onValueChange={stored} />,
+  );
+  const input = screen.getByRole('spinbutton', { name: 'Note' });
+  await user.clear(input);
+  await user.type(input, '12');
+  expect(stored).not.toHaveBeenCalled();
+  await user.type(input, '4');
+  await user.keyboard('{Enter}');
+  expect(stored.mock.calls).toEqual([[124]]);
+  await user.tab();
+  expect(stored).toHaveBeenCalledTimes(1);
+});
+it('the number that is there already is an answer too when it is typed again', async () => {
+  const user = userEvent.setup(),
+    answered = vi.fn();
+  render(
+    <DraftNumberInput aria-label="Note" min={0} max={127} value={60} onValueChange={answered} />,
+  );
+  const input = screen.getByRole('spinbutton', { name: 'Note' });
+  await user.click(input);
+  await user.tab();
+  expect(answered).not.toHaveBeenCalled();
+  await user.clear(input);
+  await user.type(input, '60');
+  await user.keyboard('{Enter}');
+  await user.tab();
+  expect(answered.mock.calls).toEqual([[60]]);
+  // Over the selected digits: the field never had another content.
+  answered.mockClear();
+  input.focus();
+  fireEvent.input(input, { target: { value: '60' } });
+  await user.tab();
+  expect(answered.mock.calls).toEqual([[60]]);
 });

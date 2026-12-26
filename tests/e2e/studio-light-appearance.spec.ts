@@ -7,6 +7,8 @@ import {
   showDrumPads,
   expectMultisampleLoaded,
   gotoWorkspace,
+  chooseView,
+  openEditorAdvanced,
   saveToLibrary,
 } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
@@ -339,6 +341,7 @@ async function expectLightOpxy(page: Page) {
 }
 
 async function expandSettings(page: Page) {
+  await openEditorAdvanced(page);
   for (const details of await page.locator('details.studio-advanced-disclosure').all()) {
     if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
   }
@@ -422,7 +425,7 @@ test.describe('OP-XY light appearance', () => {
           page.getByRole('button', { name: 'Edit multiple sounds', exact: true }),
         ).toBeEnabled();
 
-        await page.getByRole('button', { name: 'Table', exact: true }).click();
+        await chooseView(page, 'Table');
         await check(page, `drum-table-${width}`);
         await noHorizontalOverflow(page, 'drum table');
 
@@ -471,11 +474,11 @@ test.describe('OP-XY light appearance', () => {
         await expectLightOpxy(page);
         await check(page, `multisample-empty-${width}`);
         await noHorizontalOverflow(page, 'multisample empty');
-        await page.getByRole('button', { name: 'Table', exact: true }).click();
+        await chooseView(page, 'Table');
         await expect(page.getByText('No recordings added yet', { exact: true })).toBeVisible();
         await check(page, `multisample-empty-table-${width}`);
         await noHorizontalOverflow(page, 'multisample empty table');
-        await page.getByRole('button', { name: 'Focus', exact: true }).click();
+        await chooseView(page, 'Focus');
 
         await page
           .getByLabel('choose multisample audio files')
@@ -497,7 +500,7 @@ test.describe('OP-XY light appearance', () => {
         await check(page, `multisample-loaded-settings-${width}`);
         await noHorizontalOverflow(page, 'multisample loaded');
 
-        await page.getByRole('button', { name: 'Table', exact: true }).click();
+        await chooseView(page, 'Table');
         await check(page, `multisample-table-${width}`);
         await noHorizontalOverflow(page, 'multisample table');
 
@@ -605,7 +608,9 @@ test.describe('OP-XY light appearance', () => {
     await page.getByLabel('choose multisample audio files').setInputFiles(toneWav('focus-C4.wav'));
     await applyAudioImport(page);
     await expectMultisampleLoaded(page, 1);
-    for (const value of await clipped('.studio-focus, .studio-focus-main, .studio-sample-controls'))
+    for (const value of await clipped(
+      '.studio-focus, .studio-marker-group, .studio-assignment-line',
+    ))
       expect(value, 'multisample focus overflow px').toBeLessThanOrEqual(1);
     await check(page, 'multisample-focus-1056');
   });
