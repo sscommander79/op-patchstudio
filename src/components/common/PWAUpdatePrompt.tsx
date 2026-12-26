@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import { openWork } from '../../utils/openWork';
 
 const reloadCurrentPage = () => window.location.reload();
 /** After a press the browser still sends its click, on a touch screen a little later. */
@@ -13,27 +14,41 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
   const [notice, setNotice] = useState<'update' | 'blocked' | null>(null);
   const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const reloadConsent = useRef(false);
+  /** The new version has taken over already, so that only the reload is left to do. */
+  const reloadIsDue = useRef(false);
   const [pressed, setPressed] = useState(false);
   const isShown = useRef(false);
 
   useEffect(() => {
     let over: ReturnType<typeof setTimeout> | undefined;
-    const press = () => {
+    const open = new Set<number>();
+    const press = ({ pointerId }: PointerEvent) => {
       clearTimeout(over);
+      open.add(pointerId);
       setPressed(true);
     };
-    const release = () => {
+    const release = ({ pointerId }: PointerEvent) => {
+      open.delete(pointerId);
+      if (open.size) return;
       clearTimeout(over);
       over = setTimeout(() => setPressed(false), CLICK_COMES_WITHIN);
+    };
+    // The release of a press can go to another window, and then it never comes here.
+    const leave = () => {
+      clearTimeout(over);
+      open.clear();
+      setPressed(false);
     };
     window.addEventListener('pointerdown', press, true);
     window.addEventListener('pointerup', release, true);
     window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', leave);
     return () => {
       clearTimeout(over);
       window.removeEventListener('pointerdown', press, true);
       window.removeEventListener('pointerup', release, true);
       window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('blur', leave);
     };
   }, []);
 
@@ -63,10 +78,17 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
         claimWaitingWorker();
       },
       onNeedReload: () => {
-        if (reloadConsent.current) reloadPage();
+        reloadIsDue.current = true;
+        if (!reloadConsent.current) return;
+        if (!openWork()) return reloadPage();
+        reloadConsent.current = false;
+        setNotice('update');
       },
     });
-    return () => navigator.serviceWorker?.removeEventListener('message', handleWorkerMessage);
+    return () => {
+      reloadConsent.current = false;
+      navigator.serviceWorker?.removeEventListener('message', handleWorkerMessage);
+    };
   }, [reloadPage]);
 
   isShown.current = !!notice && (isShown.current || !pressed);
@@ -84,6 +106,10 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
           type="button"
           onClick={() => {
             const waitingWorker = registration.current?.waiting;
+            if (!waitingWorker && reloadIsDue.current) {
+              if (!openWork()) reloadPage();
+              return;
+            }
             if (!waitingWorker) {
               reloadConsent.current = false;
               setNotice('blocked');
@@ -95,7 +121,13 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
         >
           Update now
         </button>
-        <button type="button" onClick={() => setNotice(null)}>
+        <button
+          type="button"
+          onClick={() => {
+            reloadConsent.current = false;
+            setNotice(null);
+          }}
+        >
           Later
         </button>
       </div>
