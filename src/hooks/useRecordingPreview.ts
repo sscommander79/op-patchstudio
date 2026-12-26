@@ -12,7 +12,7 @@ export type RecordingPreview = ReturnType<typeof useRecordingPreview>;
 export function useRecordingPreview(sample: MultisampleFile | undefined) {
   const { multisampleSettings: settings } = useAppContext().state;
   const { playWithADSR, releaseNote } = useAudioPlayer();
-  const voice = useRef<{ id: string; controller: AbortController } | null>(null);
+  const voice = useRef<{ id: string; what: Previewed; controller: AbortController } | null>(null);
   const [playing, setPlaying] = useState<Previewed | null>(null);
   const stop = useCallback(() => {
     const current = voice.current;
@@ -22,6 +22,10 @@ export function useRecordingPreview(sample: MultisampleFile | undefined) {
     if (current) releaseNote(current.id, true);
     setPlaying(null);
   }, [releaseNote]);
+  /** Ends what plays a suggestion, when that is gone or no longer in view. */
+  const stopSuggestion = useCallback(() => {
+    if (voice.current && voice.current.what !== 'recording') stop();
+  }, [stop]);
   useEffect(() => stop, [sample?.file, sample?.audioBuffer, stop]);
 
   const play = async (what: Previewed = 'recording', suggested?: Bounds) => {
@@ -39,6 +43,7 @@ export function useRecordingPreview(sample: MultisampleFile | undefined) {
         ),
       started = {
         id: `multisample-focus-${crypto.randomUUID()}`,
+        what,
         controller: new AbortController(),
       };
     voice.current = started;
@@ -66,5 +71,5 @@ export function useRecordingPreview(sample: MultisampleFile | undefined) {
     });
     if (result === null) ended();
   };
-  return { playing, play, stop };
+  return { playing, play, stop, stopSuggestion };
 }

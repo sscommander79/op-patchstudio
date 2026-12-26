@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppContext, type MultisampleFile } from '../../context/AppContext';
 import type { RecordingPreview } from '../../hooks/useRecordingPreview';
 import { framesToSeconds, normalizeSecondRanges } from '../../utils/loopEditing';
@@ -37,11 +37,17 @@ export function MultisampleRecordingSettings({
   const [editing, setEditing] = useState<Marker | null>(null);
   const changed = useRef(false);
   const [suggestion, setSuggestion] = useState<SampleSuggestions | null>(null);
+  const { stopSuggestion } = preview;
+  const discard = useCallback(() => {
+    stopSuggestion();
+    setSuggestion(null);
+  }, [stopSuggestion]);
   useEffect(() => {
     setDraft(markersOf(sample));
     setProblem(null);
-    setSuggestion(null);
-  }, [sample]);
+    // It was made for the recording as it was.
+    discard();
+  }, [sample, discard]);
 
   const { audioBuffer } = sample,
     duration = audioBuffer?.duration ?? 0;
@@ -254,11 +260,7 @@ export function MultisampleRecordingSettings({
                 )}
               </>
             )}
-            <button
-              type="button"
-              className="studio-button-secondary"
-              onClick={() => setSuggestion(null)}
-            >
+            <button type="button" className="studio-button-secondary" onClick={discard}>
               Discard
             </button>
             <p>

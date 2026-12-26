@@ -446,7 +446,7 @@ describe('multisample teaching', () => {
       <MultisampleRecordingSettings
         selectedIndex={0}
         sample={sample}
-        preview={{ playing: null, play: vi.fn(), stop: vi.fn() }}
+        preview={{ playing: null, play: vi.fn(), stop: vi.fn(), stopSuggestion: vi.fn() }}
         onRecord={vi.fn()}
         onClear={vi.fn()}
       />,

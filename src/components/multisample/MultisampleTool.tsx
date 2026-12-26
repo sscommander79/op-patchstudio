@@ -328,8 +328,14 @@ export function MultisampleTool({
     });
   };
 
+  const chosenIndex = Math.min(selectedIndex, Math.max(0, state.multisampleFiles.length - 1));
+  const chosen = workspaceView === 'focus' ? state.multisampleFiles[chosenIndex] : undefined;
+  const preview = useRecordingPreview(chosen);
+  const { stop: stopPreview, stopSuggestion } = preview;
   const handleOpenRecording = useCallback(
     (targetIndex: number | null, start: RecordingStart, source?: RecorderRequest['source']) => {
+      // Also one that is still being prepared, which would sound into the recording.
+      stopPreview();
       stopAllNotes();
       const current = targetIndex === null ? undefined : state.multisampleFiles[targetIndex];
       setRecordingModal({
@@ -353,7 +359,7 @@ export function MultisampleTool({
         source,
       });
     },
-    [state.multisampleFiles, stopAllNotes],
+    [state.multisampleFiles, stopAllNotes, stopPreview],
   );
 
   const handleCloseRecording = () => {
@@ -517,14 +523,12 @@ export function MultisampleTool({
   );
 
   const hasLoadedSamples = state.multisampleFiles.length > 0;
-  const chosenIndex = Math.min(selectedIndex, Math.max(0, state.multisampleFiles.length - 1));
-  const chosen = workspaceView === 'focus' ? state.multisampleFiles[chosenIndex] : undefined;
-  const preview = useRecordingPreview(chosen);
   const settings = state.multisampleSettings;
   // Without a chosen recording in view, its loop switch stands among the preset settings.
   const loopInPreset = !chosen;
   const changed =
     (chosen?.included === false ? 1 : 0) +
+    (state.midiNoteMapping === 'C3' ? 0 : 1) +
     (loopInPreset && changedLoop(settings, state.multisampleFiles) ? 1 : 0) +
     changedPresetSettings(settings) +
     changedInstrumentAudioSettings(settings);
@@ -660,7 +664,7 @@ export function MultisampleTool({
         </div>
       </div>
 
-      <AdvancedSection changed={changed}>
+      <AdvancedSection changed={changed} onClosed={stopSuggestion}>
         <div className="studio-instrument-advanced studio-advanced-disclosure">
           {chosen && (
             <section aria-labelledby="multisample-this-recording">

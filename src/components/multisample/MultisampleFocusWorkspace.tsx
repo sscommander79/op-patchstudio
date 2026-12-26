@@ -6,6 +6,7 @@ import { recordedNoteName } from './multisampleHelp';
 import { useEffect, useRef, useState } from 'react';
 import { useAppContext, type MultisampleFile } from '../../context/AppContext';
 import { useOpenedSound } from '../../hooks/useOpenedSound';
+import { useInTopDialog } from '../../hooks/useOwnedDialog';
 import type { RecordingPreview } from '../../hooks/useRecordingPreview';
 import { SmallWaveform } from '../common/SmallWaveform';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
@@ -36,6 +37,19 @@ export function MultisampleFocusWorkspace({ selectedIndex, preview, onSelect, on
     saveForAll,
   } = useOpenedSound(trimOpen, selectedIndex, closeTrim, 'multisample');
   useEffect(() => setChangingKey(false), [sample?.file, sample?.rootNote]);
+  // The control with the focus goes when the key is chosen. A question about the key can come first.
+  const changeKey = useRef<HTMLButtonElement>(null);
+  const changeKeyInTop = useInTopDialog(changeKey);
+  const [keyDone, setKeyDone] = useState(false);
+  const finishKey = () => {
+    setChangingKey(false);
+    setKeyDone(true);
+  };
+  useEffect(() => {
+    if (!keyDone || changingKey || !changeKeyInTop) return;
+    setKeyDone(false);
+    changeKey.current?.focus();
+  }, [keyDone, changingKey, changeKeyInTop]);
 
   const noteName = (note: number) => recordedNoteName(note, midiNoteMapping);
   const loopLine = settings.loopEnabled
@@ -110,9 +124,9 @@ export function MultisampleFocusWorkspace({ selectedIndex, preview, onSelect, on
               type="button"
               className="studio-button-primary"
               disabled={!sample.audioBuffer}
-              onClick={preview.playing === 'recording' ? preview.stop : () => void preview.play()}
+              onClick={preview.playing ? preview.stop : () => void preview.play()}
             >
-              {preview.playing === 'recording' ? 'Stop' : 'Listen'}
+              {preview.playing ? 'Stop' : 'Listen'}
             </button>
             <button
               type="button"
@@ -151,7 +165,7 @@ export function MultisampleFocusWorkspace({ selectedIndex, preview, onSelect, on
                       if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
                       preview.stop();
                       rootChoice.request(selectedIndex, { rootNote, note: noteName(rootNote) });
-                      setChangingKey(false);
+                      finishKey();
                     }}
                   >
                     {Array.from({ length: 128 }, (_, note) => (
@@ -161,11 +175,7 @@ export function MultisampleFocusWorkspace({ selectedIndex, preview, onSelect, on
                     ))}
                   </select>
                 </label>
-                <button
-                  type="button"
-                  className="studio-button-secondary"
-                  onClick={() => setChangingKey(false)}
-                >
+                <button type="button" className="studio-button-secondary" onClick={finishKey}>
                   Cancel
                 </button>
               </>
@@ -178,6 +188,7 @@ export function MultisampleFocusWorkspace({ selectedIndex, preview, onSelect, on
                   </p>
                 )}
                 <button
+                  ref={changeKey}
                   type="button"
                   className="studio-button-secondary"
                   onClick={() => setChangingKey(true)}
