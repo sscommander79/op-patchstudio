@@ -289,12 +289,12 @@ export interface AppState {
   midiNoteMapping: 'C3' | 'C4';
 }
 
-// Define enhanced action types
 /**
- * With the project that a name was found for: it is given only to that one, and only while it has none.
+ * With the project that a name was found for, the name goes only to that one, and only while it has none.
  * Without it the user has named what is open.
  */
 type FoundName = { projectGeneration?: number };
+// Define enhanced action types
 export type AppAction =
   | { type: 'UNDO' | 'REDO' }
   | { type: 'BUMP_PROJECT_GENERATION' }
