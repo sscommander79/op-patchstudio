@@ -168,3 +168,34 @@ it('takes its own estimate back while the caller has another proposal', async ()
   view.rerender(<NoteSuggestion {...props} />);
   await waitFor(() => expect(proposal()).not.toBeNull());
 });
+
+it('tells a list what it heard, once, and is short there', async () => {
+  mocks.suggest.mockResolvedValueOnce({ midiNote: 69 }).mockResolvedValueOnce(null);
+  const onHeard = vi.fn(),
+    props = { noteLabel: label, onConfirm: vi.fn(), onHeard };
+  const view = render(<NoteSuggestion {...props} audioBuffer={buffer} />);
+  await waitFor(() => expect(onHeard).toHaveBeenCalledWith(69));
+  view.rerender(<NoteSuggestion {...props} audioBuffer={buffer} confirmedNote={69} />);
+  expect(screen.getByText('Assigned to A4')).toBeInTheDocument();
+  expect(screen.queryByText(/doesn’t retune/)).toBeNull();
+  expect(onHeard).toHaveBeenCalledTimes(1);
+  view.rerender(<NoteSuggestion {...props} audioBuffer={{} as AudioBuffer} />);
+  await waitFor(() => expect(onHeard).toHaveBeenLastCalledWith(null));
+  expect(await screen.findByRole('combobox')).toBeInTheDocument();
+});
+it('lets a list choose a key while it still listens', () => {
+  mocks.suggest.mockReturnValue(new Promise(() => {}));
+  const onChangeRequested = vi.fn();
+  render(
+    <NoteSuggestion
+      audioBuffer={buffer}
+      noteLabel={label}
+      onConfirm={vi.fn()}
+      onHeard={vi.fn()}
+      onChangeRequested={onChangeRequested}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a key' }));
+  expect(onChangeRequested).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('combobox')).toBeInTheDocument();
+});

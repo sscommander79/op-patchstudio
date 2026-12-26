@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { openWorkspace, chooseView, openRecordingSettings } from './workspace-actions';
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace } from './workspace-actions';
-import { applyAudioImport, assignImportKey } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport, assignImportKey } from './import-helpers';
 function tone(name = 'audit-C4.wav') {
   const n = 4800,
     b = Buffer.alloc(44 + n * 2);
@@ -359,7 +359,7 @@ test('production focus file replacement route asks before replacing an occupied 
   await expect(
     assignment.getByRole('option', { name: 'Replace recording at this note', exact: true }),
   ).toHaveCount(1);
-  await expect(review.getByRole('button', { name: 'Add selected sounds' })).toBeDisabled();
+  await expect(review.getByRole('button', { name: ADD_SOUNDS })).toBeDisabled();
   await review.getByRole('button', { name: 'Cancel import' }).click();
   await expect(page.getByRole('combobox', { name: 'Selected recording' })).toContainText(
     'original.wav',

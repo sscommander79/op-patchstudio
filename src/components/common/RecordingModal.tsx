@@ -584,10 +584,10 @@ export function RecordingModal({
       const generation = generationRef.current,
         request = ++listRequestRef.current,
         isLast = () => generation === generationRef.current && request === listRequestRef.current;
-      /** An empty list says nothing about a change, and neither does none. */
+      /** An empty list says nothing about a change, and neither does none. What was known stays. */
       const settle = (found?: AudioDevice[]) => {
         if (!isLast()) return;
-        if (found) setDevices(found);
+        if (found && (found.length || !changeRef.current)) setDevices(found);
         if (changeRef.current && !changeRef.current.over && !found?.length)
           setInputsUntold((times) => times + 1);
         endChange();

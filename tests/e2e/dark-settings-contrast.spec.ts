@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from './control-audit-test';
+import { lookAtFiles } from './import-helpers';
 import {
   drumAdvanced,
   drumSource,
@@ -246,6 +247,7 @@ for (const appearance of ['field', 'opxy'] as const) {
         ['import', 'Audio files', 'Import audio', /^1 audio file ready\./],
       ] as const)
         test(`drum ${name}: every text and field can be read`, async ({ page }) => {
+          if (name === 'import') await lookAtFiles(page);
           await gotoWorkspace(page, 'drum');
           await uiReady(page, appearance, theme);
           await openDrumSources(page);

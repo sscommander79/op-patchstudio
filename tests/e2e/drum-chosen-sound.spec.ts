@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from './control-audit-test';
-import { applyAudioImport } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport } from './import-helpers';
 import {
   drumAdvanced,
   drumSound,
@@ -116,13 +116,17 @@ async function moveTo(page: Page, number: number) {
     .selectOption(String(number - 1));
   await drumSound(page).getByRole('button', { name: 'Move or swap', exact: true }).click();
 }
+const lookAtFiles = (page: Page) =>
+  page.getByRole('checkbox', { name: 'Look at files before they are added', exact: true });
 /** Two sounds that wait without a pad, through the review of an import. */
 async function addWaiting(page: Page, names: string[]) {
+  await lookAtFiles(page).check();
   await page.getByLabel('choose drum audio files').setInputFiles(names.map(tone));
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
   for (const name of names)
     await review.getByLabel(`Destination for ${name}`, { exact: true }).selectOption('unassigned');
   await applyAudioImport(page);
+  await lookAtFiles(page).uncheck();
   await expect(waiting(page).getByRole('listitem')).toHaveCount(names.length);
 }
 
@@ -215,15 +219,13 @@ test.describe('the pad for the next file', () => {
     ],
   ];
   for (const [name, end] of endings)
-    test(`is asked for again after ${name}`, async ({ page }) => {
+    test(`is the first free one again after ${name}`, async ({ page }) => {
       await openDemoKit(page);
       await end(page);
       await next(page);
-      const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
-      await expect(review.getByLabel('Destination for next.wav', { exact: true })).toBeVisible();
-      await expect(review.getByLabel('Destination for next.wav', { exact: true })).not.toHaveValue(
-        'pad:23',
-      );
+      await expect(heading(page)).toHaveText('next.wav');
+      await expect(editor(page).getByText(/^Pad (1, kick|2, kick alt)$/)).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Import audio', exact: true })).toHaveCount(0);
     });
 });
 
@@ -398,10 +400,9 @@ test.describe('a file that replaces the sound of an open window', () => {
     await options.getByRole('combobox').selectOption('gate');
     await options.getByRole('button', { name: 'Zoom waveform', exact: true }).click();
     await startFrames(page).fill('2205');
-    // By key: the note about the file that is being read lies over this button.
-    await zoomDialog(page)
-      .getByRole('button', { name: 'Save markers', exact: true })
-      .press('Enter');
+    // The note about the file that is being read waits while a window is open.
+    await expect(page.getByText('Adding sample to selected pad…')).toBeHidden();
+    await zoomDialog(page).getByRole('button', { name: 'Save markers', exact: true }).click();
     // And one that is moved in Trim, but not saved to the options yet.
     await options.getByRole('button', { name: 'Zoom waveform', exact: true }).click();
     await startFrames(page).fill('4410');
@@ -546,16 +547,110 @@ test.describe('another project that is opened closes', () => {
     });
 });
 
+test('another project that is opened ends the sound of a key that is held', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { start, stop } = AudioBufferSourceNode.prototype;
+    Reflect.set(window, '__sounds', []);
+    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+      Reflect.get(window, '__sounds').push('started');
+      return start.apply(this, args);
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args: Parameters<typeof stop>) {
+      Reflect.get(window, '__sounds').push('stopped');
+      return stop.apply(this, args);
+    };
+  });
+  const sounds = () => page.evaluate(() => Reflect.get(window, '__sounds') as string[]);
+  await holdFile(page, 'other.zip');
+  await openDemoKit(page);
+  // It lasts as long as the backup takes to open.
+  const long = tone('long.wav'),
+    seconds = 60;
+  long.buffer = Buffer.concat([long.buffer, Buffer.alloc(96_000 * seconds)]);
+  long.buffer.writeUInt32LE(long.buffer.length - 8, 4);
+  long.buffer.writeUInt32LE(long.buffer.length - 44, 40);
+  const file = await backup(page);
+  await press(page, 2);
+  await page.getByLabel('choose drum audio files').setInputFiles(long);
+  await expect(heading(page)).toHaveText('long.wav');
+  await openBackup(page, file);
+  await isHeld(page);
+  await kitAction(page, 'Table');
+  await page.locator('.drum-sample-table button[title="settings"]:enabled').nth(1).click();
+  await optionsDialog(page).getByRole('combobox').selectOption('gate');
+  await page.keyboard.down('p');
+  await expect.poll(async () => (await sounds()).at(-1)).toBe('started');
+  await letGo(page);
+  await expect(optionsDialog(page)).toHaveCount(0);
+  await expect.poll(async () => (await sounds()).at(-1)).toBe('stopped');
+  await page.keyboard.up('p');
+  await openOptions(page);
+  await optionsDialog(page).getByRole('combobox').selectOption('gate');
+  const before = (await sounds()).filter((it) => it === 'started').length;
+  await page.keyboard.down('p');
+  await expect
+    .poll(async () => (await sounds()).filter((it) => it === 'started').length)
+    .toBe(before + 1);
+  await page.keyboard.up('p');
+});
+
+test('a phone that is turned keeps the window of the table, what is set in it and its sound', async ({
+  page,
+}) => {
+  await openDemoKit(page);
+  await press(page, 1);
+  const name = (await heading(page).textContent())!,
+    turn = (width: number, height: number) => page.setViewportSize({ width, height });
+  await turn(844, 390);
+  await kitAction(page, 'Table');
+  const table = page.locator('.drum-sample-table'),
+    settings = table.getByRole('button', { name: 'settings', exact: true }).first(),
+    zoom = table.getByRole('button', { name: 'Zoom and edit waveform', exact: true }).first();
+  await settings.press('Enter');
+  const mode = optionsDialog(page).getByRole('combobox');
+  await mode.selectOption('gate');
+  await turn(390, 844);
+  // Only the upright layout asks for a tap.
+  const upright = page.getByRole('button', { name: 'tap to browse for audio file' }).first();
+  await expect(upright).toBeAttached();
+  await expect(mode).toHaveValue('gate');
+  await turn(844, 390);
+  await expect(upright).toHaveCount(0);
+  await expect(mode).toHaveValue('gate');
+  await optionsDialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+  // The button that opened it went with the other layout, and this one is in its place.
+  await expect(settings).toBeFocused();
+  await zoom.press('Enter');
+  await startFrames(page).fill('2205');
+  await turn(390, 844);
+  await expect(upright).toBeAttached();
+  await expect(startFrames(page)).toHaveValue('2205');
+  await zoomDialog(page).getByRole('button', { name: 'Save markers', exact: true }).click();
+  await expect(zoom).toBeFocused();
+  await settings.press('Enter');
+  await turn(844, 390);
+  await expect(upright).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeFocused();
+  await kitAction(page, 'Focus');
+  await expect(heading(page)).toHaveText(name);
+  await expect(range(page)).toHaveText(/^0\.050–/);
+  await expect(
+    drumSound(page).getByRole('combobox', { name: 'Play mode', exact: true }),
+  ).toHaveValue('gate');
+});
+
 test('a sound that was added is chosen when its check closes, although others were refused', async ({
   page,
 }) => {
   await openDemoKit(page);
+  await lookAtFiles(page).check();
   await press(page, 24);
   await page
     .getByLabel('choose drum audio files')
     .setInputFiles(['a.wav', 'b.wav', 'c.wav'].map(tone));
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true }),
-    add = review.getByRole('button', { name: 'Add selected sounds', exact: true }),
+    add = review.getByRole('button', { name: ADD_SOUNDS }),
     include = (name: string) =>
       review.getByRole('checkbox', { name: `Include ${name}`, exact: true }),
     destination = (name: string) => review.getByLabel(`Destination for ${name}`, { exact: true });
@@ -680,6 +775,7 @@ test.describe('on a phone', () => {
     await expect(pad(page, 13)).toHaveAttribute('aria-current', 'true');
     await lower.click();
     await expect(pad(page, 1)).toBeVisible();
+    await lookAtFiles(page).check();
     await page.getByLabel('choose drum audio files').setInputFiles([tone('a.wav'), tone('b.wav')]);
     const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
     await review.getByLabel('Destination for a.wav', { exact: true }).selectOption('pad:22');
@@ -687,6 +783,15 @@ test.describe('on a phone', () => {
     await applyAudioImport(page);
     await expect(pad(page, 23)).toHaveAttribute('aria-current', 'true');
     await expect(upper).toHaveAttribute('aria-pressed', 'true');
+
+    // Without the check of files: the first new pad is chosen, and its bank is in view.
+    await lookAtFiles(page).uncheck();
+    await page
+      .getByLabel('choose drum audio files')
+      .setInputFiles([tone('Clave.wav'), tone('Triangle.wav')]);
+    await expect(heading(page)).toHaveText('Clave.wav');
+    await expect(pad(page, 10)).toHaveAttribute('aria-current', 'true');
+    await expect(lower).toHaveAttribute('aria-pressed', 'true');
 
     // The pad is chosen already, and its bank was turned away.
     await press(page, 2);

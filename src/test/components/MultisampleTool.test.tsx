@@ -213,6 +213,7 @@ describe('MultisampleTool ADSR Integration', () => {
 
   const defaultState = {
     currentTab: 'multisample',
+    notifications: [],
     multisampleFiles: [
       {
         id: '1',

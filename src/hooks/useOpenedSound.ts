@@ -1,12 +1,19 @@
 import { useEffect, useRef } from 'react';
-import { useAppContext, type DrumSample, type MultisampleFile } from '../context/AppContext';
+import {
+  useAppContext,
+  type AppAction,
+  type DrumSample,
+  type MultisampleFile,
+} from '../context/AppContext';
 import { placeOf } from '../utils/drumPlaces';
+import { windowClosedNotice } from '../utils/windowClosedNotice';
 
 type Sounds = { drum: DrumSample; multisample: MultisampleFile };
 
 /**
- * The sound of a kit or an instrument that a window was opened for, until the window closes. Files can arrive meanwhile, so
- * the sound is looked for again each time: `save` changes it where it is now, or tells that it is gone.
+ * The sound of a kit or an instrument that a window was opened for, until the window closes. Files can
+ * arrive meanwhile, so the sound is looked for again each time: `save` changes it where it is when that
+ * is reduced, or the project tells that it is gone.
  * Another project closes the window, since nothing that is set in it was meant for the new sounds.
  */
 export function useOpenedSound<Instrument extends keyof Sounds = 'drum'>(
@@ -17,7 +24,7 @@ export function useOpenedSound<Instrument extends keyof Sounds = 'drum'>(
 ) {
   type Sound = Sounds[Instrument];
   const { state, dispatch } = useAppContext();
-  const { projectGeneration } = state,
+  const { projectGeneration, notifications } = state,
     inKit = instrument === 'drum',
     sounds = (inKit ? state.drumSamples : state.multisampleFiles) as Sound[];
   const now = { sound: sounds[index] as Sound | undefined, index, projectGeneration };
@@ -28,36 +35,27 @@ export function useOpenedSound<Instrument extends keyof Sounds = 'drum'>(
     place = placeOf(sounds, sound, was);
   const close = useRef(onClose);
   close.current = onClose;
-  const replaced = project !== projectGeneration;
+  const replaced = project !== projectGeneration,
+    // By a save from another window that came after the project.
+    isTold = notifications.some(({ id }) => id === windowClosedNotice(projectGeneration).id);
   useEffect(() => {
     if (!replaced) return;
     close.current();
-    dispatch({
-      type: 'ADD_NOTIFICATION',
-      payload: {
-        id: crypto.randomUUID(),
-        type: 'info',
-        title: 'window closed',
-        message: 'Another project was opened. Nothing from the open window was saved.',
-      },
-    });
-  }, [replaced, dispatch]);
+    if (!isTold)
+      dispatch({ type: 'ADD_NOTIFICATION', payload: windowClosedNotice(projectGeneration) });
+  }, [replaced, isTold, projectGeneration, dispatch]);
+  // The type of the action and the kind of the sound are chosen by the same word.
   const save = (updates: Partial<Sound>) =>
-    dispatch(
-      place >= 0
-        ? {
-            type: inKit ? 'UPDATE_DRUM_SAMPLE' : 'UPDATE_MULTISAMPLE_FILE',
-            payload: { index: place, updates },
-          }
-        : {
-            type: 'ADD_NOTIFICATION',
-            payload: {
-              id: crypto.randomUUID(),
-              type: 'error',
-              title: 'changes not saved',
-              message: `“${sound?.name}” is no longer in the ${inKit ? 'kit' : 'instrument'}. Nothing was changed.`,
-            },
-          },
-    );
-  return { sound: place >= 0 ? sounds[place] : sound, save };
+    dispatch({
+      type: inKit ? 'UPDATE_DRUM_SAMPLE' : 'UPDATE_MULTISAMPLE_FILE',
+      payload: { index: was, updates, expected: sound },
+      projectGeneration: project,
+    } as AppAction);
+  const saveForAll = (updates: Partial<Sound>) =>
+    dispatch({
+      type: inKit ? 'UPDATE_ALL_DRUM_SAMPLES' : 'UPDATE_ALL_MULTI_SAMPLES',
+      payload: updates,
+      projectGeneration: project,
+    } as AppAction);
+  return { sound: place >= 0 ? sounds[place] : sound, save, saveForAll };
 }

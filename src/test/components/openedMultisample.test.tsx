@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AppContextProvider,
   useAppContext,
@@ -19,25 +19,6 @@ vi.mock('../../hooks/useAudioPlayer', () => ({
 vi.mock('../../components/multisample/VirtualMidiKeyboard', () => ({
   VirtualMidiKeyboard: () => null,
 }));
-// The window itself has tests of its own. Here it only says which sound it shows, and saves it.
-vi.mock('../../components/common/WaveformZoomModal', () => ({
-  WaveformZoomModal: ({
-    isOpen,
-    audioBuffer,
-    onSave,
-  }: {
-    isOpen: boolean;
-    audioBuffer: AudioBuffer | null;
-    onSave: (start: number, end: number, loopStart: number, loopEnd: number) => void;
-  }) =>
-    isOpen ? (
-      <div role="dialog" aria-label="Edit sample">
-        <output>{audioBuffer?.length}</output>
-        <button onClick={() => onSave(0.1, 0.5, 0.2, 0.4)}>Save</button>
-      </div>
-    ) : null,
-}));
-
 let state: AppState, dispatch: (action: AppAction) => void;
 function Probe() {
   ({ state, dispatch } = useAppContext());
@@ -71,7 +52,9 @@ function load(rootNote: number, length: number) {
 }
 const starts = () =>
   Object.fromEntries(state.multisampleFiles.map((zone) => [zone.name, zone.inPoint]));
-const shown = () => within(screen.getByRole('dialog', { name: 'Edit sample' })).getByRole('status');
+const field = (name: string) => screen.getByLabelText(`Playback ${name} frames`);
+const shown = () => (field('end') as HTMLInputElement).value;
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save markers' }));
 const openAnother = () => dispatch({ type: 'BUMP_PROJECT_GENERATION' });
 
 beforeEach(() => {
@@ -86,22 +69,23 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const openFromFocus = () => fireEvent.click(screen.getByRole('button', { name: 'Trim' }));
-const openFromTable = () => {
+const openFromTable = (row = 0) => {
   fireEvent.click(screen.getByRole('button', { name: 'Table' }));
-  fireEvent.click(screen.getByRole('button', { name: /edit waveform|zoom/i }));
+  fireEvent.click(screen.getAllByRole('button', { name: /edit waveform|zoom/i })[row]);
 };
 for (const [from, open] of [
   ['the chosen recording', openFromFocus],
-  ['the table', openFromTable],
+  ['the table', () => openFromTable()],
 ] as const) {
   it(`keeps the sound that Trim was opened for, from ${from}, when files arrive`, () => {
     open();
-    expect(shown()).toHaveTextContent('8001');
+    expect(shown()).toBe('8001');
     // Higher keys come first, so the sound gets another place.
     act(() => load(72, 8002));
     expect(state.multisampleFiles.map((zone) => zone.name)).toEqual(['8002.wav', '8001.wav']);
-    expect(shown()).toHaveTextContent('8001');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(shown()).toBe('8001');
+    fireEvent.change(field('start'), { target: { value: '800' } });
+    save();
     expect(starts()).toEqual({ '8001.wav': 0.1, '8002.wav': 0 });
   });
   it(`changes nothing when that sound is gone, from ${from}`, () => {
@@ -117,9 +101,10 @@ for (const [from, open] of [
     const buttons = screen.queryAllByRole('button', { name: /edit waveform|zoom/i });
     if (from === 'the table') fireEvent.click(buttons[0]);
     else openFromFocus();
-    expect(shown()).toHaveTextContent('8001');
+    expect(shown()).toBe('8001');
     act(() => dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 1 }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(field('start'), { target: { value: '800' } });
+    save();
     expect(starts()).toEqual({ '8002.wav': 0 });
     expect(state.notifications.at(-1)?.message).toBe(
       '“8001.wav” is no longer in the instrument. Nothing was changed.',
@@ -128,10 +113,63 @@ for (const [from, open] of [
   it(`closes when another project is opened, from ${from}`, async () => {
     open();
     act(openAnother);
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit sample' })).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText('Playback start frames')).toBeNull());
     expect(starts()).toEqual({ '8001.wav': 0 });
   });
 }
+
+describe('what is saved before the screen shows what changed under the window', () => {
+  const NOTHING_SAVED = 'Another project was opened. Nothing from the open window was saved.';
+  const told = () => state.notifications.filter(({ title }) => title === 'window closed');
+  /** Another project with the same sounds in it, which were not the ones that were meant. */
+  const openSame = () =>
+    dispatch({
+      type: 'IMPORT_PROJECT',
+      payload: { ...state } as unknown as Extract<AppAction, { type: 'IMPORT_PROJECT' }>['payload'],
+    });
+  beforeEach(() => act(() => load(72, 8002)));
+
+  for (const [from, open] of [
+    ['the chosen recording', openFromFocus],
+    ['the table', () => openFromTable(0)],
+  ] as const) {
+    it(`goes to no other project, from ${from}`, () => {
+      open();
+      fireEvent.change(field('start'), { target: { value: '800' } });
+      act(() => {
+        openSame();
+        save();
+      });
+      expect(starts()).toEqual({ '8001.wav': 0, '8002.wav': 0 });
+      expect(told().map(({ message }) => message)).toEqual([NOTHING_SAVED]);
+    });
+    it(`goes to no other project for all sounds either, from ${from}`, () => {
+      open();
+      fireEvent.change(field('start'), { target: { value: '800' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save for all…' }));
+      act(() => {
+        openSame();
+        fireEvent.click(screen.getByRole('button', { name: /^Replace markers on/ }));
+      });
+      expect(starts()).toEqual({ '8001.wav': 0, '8002.wav': 0 });
+      expect(told().map(({ message }) => message)).toEqual([NOTHING_SAVED]);
+      // The next project is another matter.
+      open();
+      act(openSame);
+      expect(told()).toHaveLength(2);
+    });
+    it(`goes with its sound to another place, from ${from}`, () => {
+      open();
+      const name = `${shown()}.wav`;
+      fireEvent.change(field('start'), { target: { value: '800' } });
+      act(() => {
+        dispatch({ type: 'REORDER_MULTISAMPLE_FILES', payload: { fromIndex: 0, toIndex: 1 } });
+        save();
+      });
+      expect(starts()).toEqual({ '8001.wav': 0, '8002.wav': 0, [name]: 0.1 });
+    });
+  }
+});
 
 const question = () => screen.queryByText('are you sure you want to clear this sample?');
 const confirm = () =>

@@ -29,12 +29,11 @@ export function MultisampleFocusWorkspace({ selectedIndex, preview, onSelect, on
   const [changingKey, setChangingKey] = useState(false);
   const [trimOpen, setTrimOpen] = useState(false);
   const closeTrim = () => setTrimOpen(false);
-  const { sound: trimmed, save } = useOpenedSound(
-    trimOpen,
-    selectedIndex,
-    closeTrim,
-    'multisample',
-  );
+  const {
+    sound: trimmed,
+    save,
+    saveForAll,
+  } = useOpenedSound(trimOpen, selectedIndex, closeTrim, 'multisample');
   useEffect(() => setChangingKey(false), [sample?.file, sample?.rootNote]);
 
   const noteName = (note: number) => recordedNoteName(note, midiNoteMapping);
@@ -231,7 +230,7 @@ export function MultisampleFocusWorkspace({ selectedIndex, preview, onSelect, on
           });
           closeTrim();
         }}
-        onSaveForAll={(updates) => dispatch({ type: 'UPDATE_ALL_MULTI_SAMPLES', payload: updates })}
+        onSaveForAll={saveForAll}
         saveForAllCount={
           state.multisampleFiles.filter((item) => item.isLoaded && item.audioBuffer).length
         }

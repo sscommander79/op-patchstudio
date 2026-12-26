@@ -87,12 +87,11 @@ export function MultisampleSampleTable({
   const [zoomModalOpen, setZoomModalOpen] = useState(false);
   const [zoomSampleIndex, setZoomSampleIndex] = useState<number>(0);
   const closeZoomModal = () => setZoomModalOpen(false);
-  const { sound: zoomed, save: saveZoomed } = useOpenedSound(
-    zoomModalOpen,
-    zoomSampleIndex,
-    closeZoomModal,
-    'multisample',
-  );
+  const {
+    sound: zoomed,
+    save: saveZoomed,
+    saveForAll,
+  } = useOpenedSound(zoomModalOpen, zoomSampleIndex, closeZoomModal, 'multisample');
   const [editingNotes, setEditingNotes] = useState<{ [key: number]: string }>({});
   const fileInputRefs = useRef<{ [key: number]: HTMLInputElement | null }>({});
   const browseFileInputRef = useRef<HTMLInputElement>(null);
@@ -416,7 +415,7 @@ export function MultisampleSampleTable({
       ampEnvelope={state.multisampleSettings.ampEnvelope}
       playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
       gain={state.multisampleSettings.gain}
-      onSaveForAll={(payload) => dispatch({ type: 'UPDATE_ALL_MULTI_SAMPLES', payload })}
+      onSaveForAll={saveForAll}
     />
   );
 

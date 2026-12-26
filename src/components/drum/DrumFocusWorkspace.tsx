@@ -29,7 +29,7 @@ export function DrumFocusWorkspace({
   onClear,
   onRecord,
 }: DrumFocusWorkspaceProps) {
-  const { state, dispatch } = useAppContext();
+  const { state } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
   const [previewMessage, setPreviewMessage] = useState('');
   useEffect(() => stopCurrentPlayback, [stopCurrentPlayback]);
@@ -163,7 +163,7 @@ export function DrumFocusWorkspace({
           trimmed.save({ inPoint, outPoint, hasBeenEdited: true });
           setTrimOpen(false);
         }}
-        onSaveForAll={(updates) => dispatch({ type: 'UPDATE_ALL_DRUM_SAMPLES', payload: updates })}
+        onSaveForAll={trimmed.saveForAll}
         saveForAllCount={
           state.drumSamples.filter((item) => item?.isLoaded && item.audioBuffer).length
         }

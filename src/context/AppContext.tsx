@@ -41,14 +41,19 @@ import {
   finalizeRecordingApplication,
   type PreparedRecordingApplication,
 } from '../utils/recordingApplication';
-import { finalizeAudioImport, type PreparedAudioImport } from '../utils/audioImport';
+import {
+  drumImportText,
+  finalizeAudioImport,
+  type PreparedAudioImport,
+} from '../utils/audioImport';
 import {
   extractDrumSettings,
   importPresetFromFile,
   type ImportResult,
 } from '../utils/presetImport';
 import { leftDuringOP1Import } from '../utils/op1ImportNotice';
-import { atPlace, displacedDrumNotice, freePads } from '../utils/drumPlaces';
+import { windowClosedNotice } from '../utils/windowClosedNotice';
+import { atPlace, displacedDrumNotice, freePads, placeOf } from '../utils/drumPlaces';
 import { validateProjectArchiveMetadata } from '../utils/projectArchive';
 import { finalizeStudioSeedOperation, type PreparedStudioSeedOperation } from '../utils/studioDemo';
 
@@ -359,7 +364,13 @@ export type AppAction =
       payload: { index: number; file: File; audioBuffer: AudioBuffer; metadata: AudioMetadata };
     }
   | { type: 'CLEAR_DRUM_SAMPLE'; payload: number }
-  | { type: 'UPDATE_DRUM_SAMPLE'; payload: { index: number; updates: Partial<DrumSample> } }
+  | {
+      type: 'UPDATE_DRUM_SAMPLE';
+      /** With `expected` it goes to that sound, wherever it is now, or nowhere. */
+      payload: { index: number; updates: Partial<DrumSample>; expected?: DrumSample };
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | { type: 'REORDER_DRUM_SAMPLES'; payload: { fromIndex: number; toIndex: number } }
   | { type: 'SWAP_DRUM_SAMPLES'; payload: { fromIndex: number; toIndex: number } }
   | {
@@ -420,7 +431,15 @@ export type AppAction =
   | { type: 'CLEAR_MULTISAMPLE_FILE'; payload: number }
   | {
       type: 'UPDATE_MULTISAMPLE_FILE';
-      payload: { index: number; updates: Partial<MultisampleFile>; resolution?: RootResolution };
+      payload: {
+        index: number;
+        updates: Partial<MultisampleFile>;
+        resolution?: RootResolution;
+        /** The recording it is meant for. It can have another place by now, or be gone. */
+        expected?: MultisampleFile;
+      };
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
     }
   | { type: 'REORDER_MULTISAMPLE_FILES'; payload: { fromIndex: number; toIndex: number } }
   | { type: 'SET_SELECTED_MULTISAMPLE'; payload: number | null }
@@ -471,8 +490,18 @@ export type AppAction =
     }
   | { type: 'SET_SESSION_RECOVERY_RESOLVED'; payload: boolean }
   | { type: 'SET_MIDI_NOTE_MAPPING'; payload: 'C3' | 'C4' }
-  | { type: 'UPDATE_ALL_MULTI_SAMPLES'; payload: Partial<MultisampleFile> }
-  | { type: 'UPDATE_ALL_DRUM_SAMPLES'; payload: Partial<DrumSample> }
+  | {
+      type: 'UPDATE_ALL_MULTI_SAMPLES';
+      payload: Partial<MultisampleFile>;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
+  | {
+      type: 'UPDATE_ALL_DRUM_SAMPLES';
+      payload: Partial<DrumSample>;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | { type: 'CLEAR_ALL_DRUM_SAMPLES' };
 
 // Initial state for drum samples
@@ -579,6 +608,34 @@ const initialState: AppState = {
   sessionRecoveryResolved: false,
   midiNoteMapping: getInitialMidiMapping(),
 };
+
+/** Something can be saved in the moment in which another project is opened, and is reduced after it. */
+const isForOtherProject = (state: AppState, action: { projectGeneration?: number }) =>
+  action.projectGeneration !== undefined &&
+  action.projectGeneration !== (state.projectGeneration ?? 0);
+const tellOtherProject = (state: AppState): AppState => {
+  const notice = windowClosedNotice(state.projectGeneration);
+  return state.notifications.some(({ id }) => id === notice.id)
+    ? state
+    : { ...state, notifications: [...state.notifications, notice] };
+};
+
+const tellGone = (
+  state: AppState,
+  sound: { name: string } | undefined,
+  where: string,
+): AppState => ({
+  ...state,
+  notifications: [
+    ...state.notifications,
+    {
+      id: crypto.randomUUID(),
+      type: 'error',
+      title: 'changes not saved',
+      message: `“${sound?.name}” is no longer in the ${where}. Nothing was changed.`,
+    },
+  ],
+});
 
 // Enhanced reducer function
 function appReducer(state: AppState, action: AppAction): AppState {
@@ -1093,11 +1150,12 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'UPDATE_DRUM_SAMPLE': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { index: was, updates, expected } = action.payload,
+        index = expected ? placeOf(state.drumSamples, expected, was) : was;
+      if (index < 0) return tellGone(state, expected, 'kit');
       const updatedDrumSamples = [...state.drumSamples];
-      updatedDrumSamples[action.payload.index] = {
-        ...updatedDrumSamples[action.payload.index],
-        ...action.payload.updates,
-      };
+      updatedDrumSamples[index] = { ...updatedDrumSamples[index], ...updates };
       return { ...state, drumSamples: updatedDrumSamples };
     }
 
@@ -1309,7 +1367,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
               id: crypto.randomUUID(),
               type: 'success',
               title: 'slices applied',
-              message: `${committed.assignedCount} assigned to keys${committed.overflowCount ? `; ${committed.overflowCount} kept unassigned` : ''}`,
+              message: `${committed.assignedCount} assigned to keys${committed.overflowCount ? `; ${committed.overflowCount} kept without a pad` : ''}`,
             },
           ],
         };
@@ -1320,15 +1378,12 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             : 'The project changed while slicing. No slices were added; retry.';
         return {
           ...state,
+          // The slicer is still open and says it.
           sliceCommitResult: {
             operationId: action.payload.operationId,
             status: 'rejected',
             error: message,
           },
-          notifications: [
-            ...state.notifications,
-            { id: crypto.randomUUID(), type: 'error', title: 'slices not applied', message },
-          ],
         };
       }
     }
@@ -1749,20 +1804,17 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'UPDATE_MULTISAMPLE_FILE': {
       if (action.payload.resolution === 'cancel') return state;
-      const current = state.multisampleFiles[action.payload.index];
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { index: was, expected } = action.payload,
+        place = expected ? placeOf(state.multisampleFiles, expected, was) : was;
+      if (place < 0) return tellGone(state, expected, 'instrument');
+      const current = state.multisampleFiles[place];
       if (!current) return state;
       const updated = { ...current, ...action.payload.updates };
       const updatedMultisampleFiles =
         'rootNote' in action.payload.updates || action.payload.updates.included === true
-          ? assignMultisampleZone(
-              state.multisampleFiles,
-              updated,
-              action.payload.index,
-              action.payload.resolution,
-            )
-          : state.multisampleFiles.map((zone, index) =>
-              index === action.payload.index ? updated : zone,
-            );
+          ? assignMultisampleZone(state.multisampleFiles, updated, place, action.payload.resolution)
+          : state.multisampleFiles.map((zone, index) => (index === place ? updated : zone));
       if (updatedMultisampleFiles === state.multisampleFiles)
         return {
           ...state,
@@ -2096,6 +2148,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'UPDATE_ALL_MULTI_SAMPLES': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       return {
         ...state,
         multisampleFiles: state.multisampleFiles.map((file) => {
@@ -2137,6 +2190,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'UPDATE_ALL_DRUM_SAMPLES': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       return {
         ...state,
         drumSamples: state.drumSamples.map((sample) => {
@@ -2307,13 +2361,13 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
 
 function commitImports(state: AppState, action: PreparedImports, agreed = false): AppState {
   try {
-    const committed = finalizeAudioImport(action.payload.prepared, state);
+    const { prepared } = action.payload,
+      committed = finalizeAudioImport(prepared, state);
     if (!committed.appliedIds.length)
       throw new Error(
         committed.noRoom ?? 'No reviewed files could be added; the import review is unchanged.',
       );
-    const { drumSamples, multisampleFiles } = committed,
-      { prepared } = action.payload;
+    const { drumSamples, multisampleFiles } = committed;
     if (!agreed && !canRetainUndoSnapshot(state, { ...state, drumSamples, multisampleFiles }))
       return askAboutUndo(state, action);
     return {
@@ -2346,7 +2400,12 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
           id: crypto.randomUUID(),
           type: 'success',
           title: 'audio imported',
-          message: `${committed.appliedIds.length} file${committed.appliedIds.length === 1 ? '' : 's'} added${committed.retainedIds.length ? `; ${committed.retainedIds.length} retained in review` : ''}`,
+          message:
+            prepared.instrument === 'drum'
+              ? drumImportText(prepared, committed)
+              : `${committed.appliedIds.length} sound${committed.appliedIds.length === 1 ? '' : 's'} added${committed.retainedIds.length ? `; ${committed.retainedIds.length} not added` : ''}`,
+          // Names of sounds to look at need more time than a plain confirmation.
+          duration: prepared.selections.some(({ byOrder }) => byOrder) ? 15_000 : undefined,
         },
       ],
     };
@@ -2357,15 +2416,12 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
         : 'The project changed while importing. No files were added.';
     return {
       ...state,
+      // The check of the files is open then and says it, also when it was not before.
       importCommitResult: {
         operationId: action.payload.operationId,
         status: 'rejected',
         error: message,
       },
-      notifications: [
-        ...state.notifications,
-        { id: crypto.randomUUID(), type: 'error', title: 'audio not imported', message },
-      ],
     };
   }
 }

@@ -25,6 +25,7 @@ interface SmallWaveformProps {
   }) => void;
   height?: number;
   onZoomEdit?: () => void;
+  zoomButtonId?: string;
 }
 
 export function SmallWaveform({
@@ -37,6 +38,7 @@ export function SmallWaveform({
   onMarkersChange,
   height = 44,
   onZoomEdit,
+  zoomButtonId,
 }: SmallWaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const themeColors = useStudioCanvasColors();
@@ -391,6 +393,7 @@ export function SmallWaveform({
       {/* Zoom icon in top-right corner */}
       {audioBuffer && onZoomEdit && (
         <button
+          id={zoomButtonId}
           onClick={handleZoomClick}
           onTouchStart={(e) => {
             e.preventDefault();
