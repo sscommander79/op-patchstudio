@@ -406,6 +406,26 @@ describe('AudioImportProvider', () => {
     expect(signal?.aborted).toBe(true);
   });
 
+  it.each([false, true])(
+    'says once that nothing was added when the project is replaced right before Add (React strict: %s)',
+    async (strict) => {
+      const project = kit(strict);
+      hear({ low: 48 });
+      project.add(['low'], { instrument: 'multisample' });
+      const add = await screen.findByRole('button', { name: 'Add 1 sound' });
+      // Both before the next render.
+      act(() => {
+        project.now().dispatch({ type: 'BUMP_PROJECT_GENERATION' });
+        add.click();
+      });
+      await waitFor(() => expect(check()).toBeNull());
+      expect(project.keys()).toEqual({});
+      expect(
+        project.state().notifications.filter(({ message }) => /project was replaced/.test(message)),
+      ).toHaveLength(1);
+    },
+  );
+
   it('releases a pending preparation on unmount', async () => {
     let signal: AbortSignal | undefined;
     mocked.prepare.mockImplementation((...args: unknown[]) => {
@@ -955,7 +975,7 @@ function prepareByName() {
 }
 type Kit = ReturnType<typeof useAppContext>;
 /** A project, and a way to add files to it without a screen of its own. */
-function kit() {
+function kit(reactStrictMode = false) {
   prepareByName();
   let context!: Kit, intake!: ReturnType<typeof useAudioImport>;
   function Probe() {
@@ -976,6 +996,7 @@ function kit() {
         <Probe />
       </AudioImportProvider>
     </AppContextProvider>,
+    { reactStrictMode },
   );
   return {
     add: (names: string[], intent: Partial<AudioImportIntent> = {}) =>
@@ -1031,6 +1052,7 @@ function kit() {
       ),
     line: () => context.state.notifications.at(-1)?.message,
     state: () => context.state,
+    now: () => context,
   };
 }
 const check = () => screen.queryByRole('dialog', { name: 'Import audio' });
@@ -1474,6 +1496,33 @@ describe('files for an instrument', () => {
     expect(row('two').queryByText(/Another file in this import/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add 2 sounds' }));
     await waitFor(() => expect(project.keys()).toEqual({ 60: 'two', 62: 'three' }));
+  });
+
+  it('keeps a key that a person chose for a waiting file, also from one that is heard later', async () => {
+    const project = kit();
+    let answer!: (note: { midiNote: number }) => void;
+    hear({ one: 60, two: 60, late: new Promise((resolve) => (answer = resolve)) });
+    project.add(['one', 'two', 'late'], multi);
+    await screen.findByText('Listening for the note of 1 file…');
+    fireEvent.change(assignment('two'), { target: { value: 'root' } });
+    fireEvent.click(include('one'));
+    await act(async () => answer({ midiNote: 60 }));
+    expect(include('two')).toBeChecked();
+    expect(include('late')).not.toBeChecked();
+    expect(row('late').getByText(/Another file in this import/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 sound' }));
+    await waitFor(() => expect(project.keys()).toEqual({ 60: 'two' }));
+  });
+
+  it('gives a free key to the file it was chosen for before one that was only heard there', async () => {
+    const project = kit();
+    hear({ one: 60, two: 60, three: 60 });
+    project.add(['one', 'two', 'three'], multi);
+    await screen.findByRole('button', { name: 'Add 1 sound' });
+    fireEvent.change(assignment('three'), { target: { value: 'root' } });
+    fireEvent.click(include('one'));
+    expect(include('three')).toBeChecked();
+    expect(include('two')).not.toBeChecked();
   });
 
   it('does not give a key away while the file that has it is heard again', async () => {

@@ -14,7 +14,7 @@ import {
   type KnownPad,
   type PadLayout,
 } from './drumLayout';
-import { isUsedUnseen, usedUnseenText } from './drumPlaces';
+import { replaceBlockedText } from './drumPlaces';
 import { hasSameAudio } from './multisampleZones';
 import type { ExpectedAssetIdentity } from './recordingApplication';
 
@@ -60,15 +60,16 @@ type PadConflictReason =
   | 'undecided'
   /** Something else is on the pad than when it was decided. */
   | 'changed'
-  /** The pad looks empty, but a sound that is shown elsewhere is exported to it. */
+  /** A sound that is shown elsewhere is exported to the pad, whatever is shown on it. */
   | 'unseen';
-/** Why a take cannot go on its pad as it was decided, looking at that pad alone. */
+/** Why a take cannot go on its pad as it was decided. `together` are the pads of all ticked takes. */
 export function padConflict(
   { padIndex, expected, replace }: PadDestination,
   pads: Pads,
+  together: readonly number[] = [],
 ): Exclude<PadConflictReason, 'several'> | undefined {
   if (!hasSameAudio(identity(padSound(pads, padIndex)), expected)) return 'changed';
-  if (isUsedUnseen(pads, padIndex)) return 'unseen';
+  if (replaceBlockedText(pads, { padIndex }, together)) return 'unseen';
   return padSound(pads, padIndex) && !replace ? 'undecided' : undefined;
 }
 /** A pad that was emptied since has nothing left to protect, so its take can simply go there. */
@@ -93,16 +94,17 @@ export function padConflictText(
   alsoWanted: readonly number[] = [],
 ): string | undefined {
   const wanted: KnownPad[] = [...destinations, ...alsoWanted.map((padIndex) => ({ padIndex }))],
+    together = wanted.map(({ padIndex }) => padIndex),
     several = wanted.filter(
       ({ padIndex }) => wanted.filter((o) => o.padIndex === padIndex).length > 1,
     ),
     failing = (reason: PadConflictReason) =>
-      destinations.filter((destination) => padConflict(destination, pads) === reason),
+      destinations.filter((destination) => padConflict(destination, pads, together) === reason),
     changed = failing('changed'),
     undecided = failing('undecided'),
     one = (some: KnownPad[]) => new Set(some.map(({ padIndex }) => padIndex)).size === 1;
   const reasons = [
-    ...new Set(wanted.flatMap((pad) => usedUnseenText(pads, pad) ?? [])),
+    ...new Set(wanted.flatMap((pad) => replaceBlockedText(pads, pad, together) ?? [])),
     ...(several.length
       ? [
           `More than one recording that is ticked is meant for ${padList(several)}. Tick only one of them${one(several) ? '' : ' for each pad'}.`,
@@ -171,17 +173,27 @@ export const asDecided = (
   decisionNow(decisions, pad.padIndex, pads) === 'replace'
     ? { ...pad, ...decidePad(pad.padIndex, pads, true) }
     : { ...pad, replace: false };
+/** Why nothing can go to a pad, also not in the place of its sound, going by what is decided now. */
+export const padBlockedText = (pad: KnownPad, pads: Pads, decisions: readonly PadDecision[]) =>
+  replaceBlockedText(
+    pads,
+    pad,
+    decisions
+      .filter(({ padIndex }) => decisionNow(decisions, padIndex, pads) === 'replace')
+      .map(({ padIndex }) => padIndex),
+  );
 /** What a recording does with a pad, going by what is on it and decided about it now. */
 export const padAction = (
   padIndex: number,
   pads: Pads,
   decisions: readonly PadDecision[],
-): DrumRunRow['action'] =>
-  padSound(pads, padIndex)
+): DrumRunRow['action'] => {
+  const action = padSound(pads, padIndex)
     ? (decisionNow(decisions, padIndex, pads) ?? 'undecided')
-    : isUsedUnseen(pads, padIndex)
-      ? 'unseen'
-      : 'record';
+    : 'record';
+  const goesThere = action === 'record' || action === 'replace';
+  return goesThere && padBlockedText({ padIndex }, pads, decisions) ? 'unseen' : action;
+};
 /** Whether a note is played for a pad, or would be once it is decided what happens to its sound. */
 export const isPlayed = (action: DrumRunRow['action']) => action !== 'keep' && action !== 'unseen';
 export interface DrumRunRow extends KnownPad {

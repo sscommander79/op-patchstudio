@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type ComponentProps } from 'react';
+import { useRef, useState, type ComponentProps } from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SliceAudioModal } from '../../components/drum/SliceAudioModal';
 import { SLICE_DRAG_TYPE } from '../../components/drum/SliceKeyboardMapping';
-import type { DrumSample } from '../../context/AppContext';
+import { AppContextProvider, useAppContext, type DrumSample } from '../../context/AppContext';
 import { analyzeSlices, prepareSliceApplication } from '../../utils/audioSlicing';
 
 const audioFormatMocks = vi.hoisted(() => ({ read: vi.fn() }));
@@ -1229,4 +1229,61 @@ it('ignores the M split shortcut while a reset decision is pending', async () =>
   screen.getByRole('main', { name: 'Slicing controls' }).focus();
   fireEvent.keyDown(document, { key: 'm' });
   expect(screen.getByText('Sound 2 of 3')).toBeInTheDocument();
+});
+
+describe('sounds that were cut for another project', () => {
+  it.each([
+    ['in the kit, where the window is always there', true],
+    ['in the recorder, where it comes and goes', false],
+  ])('are not added, and the window says so: opened %s', async (_, always) => {
+    let project!: ReturnType<typeof useAppContext>;
+    function Host() {
+      project = useAppContext();
+      const [open, setOpen] = useState(false),
+        { state, dispatch } = project;
+      const request = useRef({ kind: 'file' as const, file: wavFile('outside.wav') }).current;
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Slice a recording</button>
+          {(always || open) && (
+            <SliceAudioModal
+              isOpen={open}
+              onClose={() => setOpen(false)}
+              request={open ? request : null}
+              existingSamples={state.drumSamples}
+              projectAssets={state.drumSamples}
+              midiNoteMapping="C3"
+              commitResult={state.sliceCommitResult}
+              onApply={(operationId, prepared) =>
+                dispatch({ type: 'COMMIT_PREPARED_SLICES', payload: { operationId, prepared } })
+              }
+            />
+          )}
+        </>
+      );
+    }
+    const audioBuffer = audio();
+    audioFormatMocks.read.mockResolvedValue({ ...props().request.source.metadata, audioBuffer });
+    render(<Host />, { wrapper: AppContextProvider });
+    const count = () => project.state.drumSamples.filter(({ isLoaded }) => isLoaded).length,
+      open = () => fireEvent.click(screen.getByRole('button', { name: 'Slice a recording' })),
+      add = async () => {
+        await ready();
+        await userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
+      };
+    open();
+    await ready();
+    act(() => project.dispatch({ type: 'BUMP_PROJECT_GENERATION' }));
+    await add();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Another project was opened. These sounds were cut for the one before, so nothing was added.',
+    );
+    expect(count()).toBe(0);
+    // Cut again, they are for the project that is open now.
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    open();
+    await add();
+    await waitFor(() => expect(count()).toBe(3));
+    expect(project.state.notifications.at(-1)?.message).toBe('2 assigned to pads');
+  });
 });

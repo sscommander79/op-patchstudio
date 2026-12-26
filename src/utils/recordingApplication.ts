@@ -7,7 +7,7 @@ import {
   hasSameAudio,
 } from './multisampleZones';
 import { keepCrossfades } from './importedCrossfade';
-import { freePads, usedUnseenText } from './drumPlaces';
+import { freePads, replaceBlockedText } from './drumPlaces';
 import { capital, DRUM_LAYOUT } from './drumLayout';
 import { DRUM_PADS, padConflictText, padSound, type PadDestination } from './drumPads';
 import { normalizeSection, type SampleSection } from './sampleSection';
@@ -213,7 +213,7 @@ function assertPads(
     byHand = own.length < takes.length && first !== undefined ? [first] : [],
     conflict = own.length
       ? padConflictText(own, pads, byHand)
-      : byHand.map((padIndex) => usedUnseenText(pads, { padIndex })).find(Boolean);
+      : byHand.map((padIndex) => replaceBlockedText(pads, { padIndex })).find(Boolean);
   if (conflict) throw new Error(conflict);
 }
 

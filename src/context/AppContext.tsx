@@ -1222,6 +1222,10 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'COMMIT_PREPARED_SLICES': {
       try {
+        if (isForOtherProject(state, action.payload.prepared))
+          throw new Error(
+            'Another project was opened. These sounds were cut for the one before, so nothing was added. Close this window and slice the recording again.',
+          );
         const committed = finalizeSliceApplication(action.payload.prepared, state.drumSamples, [
           ...state.drumSamples,
           ...state.multisampleFiles,
@@ -1321,7 +1325,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
               id: crypto.randomUUID(),
               type: 'success',
               title: 'slices applied',
-              message: `${committed.assignedCount} assigned to keys${committed.overflowCount ? `; ${committed.overflowCount} kept without a pad` : ''}`,
+              message: `${committed.assignedCount} assigned to pads${committed.overflowCount ? `; ${committed.overflowCount} kept without a pad` : ''}`,
             },
           ],
         };
@@ -2355,6 +2359,10 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
         operationId: action.payload.operationId,
         status: 'rejected',
         error: message,
+        // Another project closes that check, so the import tells it as a notification.
+        untold: isForOtherProject(state, {
+          projectGeneration: action.payload.prepared.expectedProjectGeneration,
+        }),
       },
     };
   }
@@ -2465,6 +2473,9 @@ export function useAppContext(): {
     importPresetFile: context.importPresetFile,
   };
 }
+
+/** Changes when another project is opened. A window without a project around it has none. */
+export const useProjectGeneration = () => useContext(AppContext)?.state.projectGeneration;
 
 export function useProjectHistory() {
   const context = useContext(AppContext);

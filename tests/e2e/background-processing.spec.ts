@@ -614,6 +614,9 @@ test('nor does it in the recorder', async ({ page }) => {
   await page.waitForTimeout(600);
   await dialog.getByRole('button', { name: 'Stop recording' }).click();
   await expect(recordings(dialog)).toHaveCount(1);
+  await expect(
+    dialog.getByRole('group', { name: 'Recording C4, 1 of 1', exact: true }),
+  ).toBeVisible();
   await dialog.getByRole('radio', { name: 'Replace', exact: true }).check();
   const add = addButton(dialog);
   expect(await answersUnderThePress(page, dialog, add, 'Back to the recordings')).toEqual({});

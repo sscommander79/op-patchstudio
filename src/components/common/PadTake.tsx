@@ -1,12 +1,13 @@
 import type { DrumSample } from '../../context/AppContext';
 import { capital, padName } from '../../utils/drumLayout';
-import { usedUnseenText } from '../../utils/drumPlaces';
+import { replaceBlockedText } from '../../utils/drumPlaces';
 import { onPadsNow, padConflict, padSound, type PadDestination } from '../../utils/drumPads';
 
 /** Where a recording of a drum kit goes, and what is decided about the sound that is there now. */
 export function PadTake({
   destination,
   pads,
+  together,
   playedNote,
   shared,
   disabled,
@@ -15,6 +16,8 @@ export function PadTake({
 }: {
   destination: PadDestination;
   pads: readonly DrumSample[];
+  /** The pads of all recordings that are ticked. */
+  together: readonly number[];
   /** The note that was played for it, as the user knows it. */
   playedNote: string;
   /** Another recording is meant for the same pad. */
@@ -26,8 +29,8 @@ export function PadTake({
 }) {
   const { padIndex } = destination,
     sound = padSound(pads, padIndex),
-    unseen = sound ? undefined : usedUnseenText(pads, destination),
-    conflict = padConflict(onPadsNow(destination, pads), pads);
+    unseen = replaceBlockedText(pads, destination, together),
+    conflict = padConflict(onPadsNow(destination, pads), pads, together);
   return (
     <div
       className="studio-pad-take"
@@ -36,20 +39,20 @@ export function PadTake({
     >
       <p>
         <strong>{capital(padName(destination))}</strong>, recorded from {playedNote}.{' '}
-        {!sound && (unseen ?? 'The pad is empty.')}
+        {unseen ?? (!sound && 'The pad is empty.')}
       </p>
       {sound && (
         <>
           <label>
             <input
               type="checkbox"
-              disabled={disabled}
+              disabled={disabled || !!unseen}
               checked={!conflict}
               onChange={(event) => onDecide(event.target.checked)}
             />{' '}
             Replace “{sound.name}” on {padName(destination)}
           </label>
-          <p>
+          <p hidden={!!unseen}>
             {conflict === 'changed'
               ? 'The sound on this pad has changed since this was decided. Choose Replace, or take the tick off this recording.'
               : conflict

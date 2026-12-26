@@ -54,7 +54,7 @@ import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/mu
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
 import { capital, DRUM_LAYOUT, namedPad, padName } from '../../utils/drumLayout';
-import { usedUnseenText } from '../../utils/drumPlaces';
+import { replaceBlockedText } from '../../utils/drumPlaces';
 import {
   DRUM_PADS,
   asDecided,
@@ -340,6 +340,8 @@ export function RecordingModal({
     >(undefined),
     operationRef = useRef<string | undefined>(undefined),
     openQuestionRef = useRef<string | undefined>(undefined),
+    /** The last recordings that were asked about. Their receipt says the same until the answer is taken. */
+    askedRef = useRef<string | undefined>(undefined),
     replacingZoneRef = useRef(false),
     /** The take that Replace was chosen for, if there was one already. */
     replacingTakeRef = useRef<string | undefined>(undefined),
@@ -397,10 +399,12 @@ export function RecordingModal({
   resolutionRef.current = resolution;
   targetRootRef.current = targetRoot;
   targetUsedRef.current = targetUsed;
-  /** The pad looks empty, but it is the place in the export of a sound that is shown elsewhere. */
+  /** The pads that ticked takes go to by themselves, whose sounds are replaced together. */
+  const takenTogether = takes.flatMap(({ selected, pad }) => (selected && pad ? pad.padIndex : []));
+  /** The pad is the place in the export of a sound that is shown elsewhere. */
   const targetUnseen =
     target.kind === 'drum' && target.padIndex !== undefined
-      ? usedUnseenText(state.drumSamples, { padIndex: target.padIndex })
+      ? replaceBlockedText(state.drumSamples, { padIndex: target.padIndex }, takenTogether)
       : undefined;
   const occupied = useMemo(
     () =>
@@ -698,10 +702,11 @@ export function RecordingModal({
   useEffect(() => {
     const receipt = state.recordingCommitResult;
     if (!operationRef.current || receipt?.operationId !== operationRef.current) return;
+    if (receipt.status === 'undo-loss' && receipt.operationId === askedRef.current) return;
     operationRef.current = undefined;
     setApplying(false);
     if (receipt.status === 'undo-loss') {
-      openQuestionRef.current = receipt.operationId;
+      openQuestionRef.current = askedRef.current = receipt.operationId;
       setQuestion(true);
       return;
     }
@@ -1443,6 +1448,9 @@ export function RecordingModal({
   const confirmWithoutUndo = () => {
     if (!openQuestionRef.current) return;
     const operationId = openQuestionRef.current;
+    // Nothing would answer a yes to a question that is gone.
+    if (!state.undoQuestions?.some((open) => open.operationId === operationId))
+      return backToReview();
     openQuestionRef.current = undefined;
     operationRef.current = operationId;
     setApplying(true);
@@ -1949,6 +1957,13 @@ export function RecordingModal({
                 <PadTake
                   destination={take.pad}
                   pads={state.drumSamples}
+                  together={[
+                    ...takenTogether,
+                    ...(openedForPad !== undefined &&
+                    takes.some((other) => other.selected && !other.pad)
+                      ? [openedForPad]
+                      : []),
+                  ]}
                   open={open}
                   playedNote={`${noteLabel(take.playedNote!)} (MIDI ${take.playedNote})`}
                   shared={takes.some(

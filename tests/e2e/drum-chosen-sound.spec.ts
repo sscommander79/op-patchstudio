@@ -4,6 +4,8 @@ import { ADD_SOUNDS, applyAudioImport } from './import-helpers';
 import {
   drumAdvanced,
   drumSound,
+  drumSource,
+  openDrumSources,
   expectDrumLoaded,
   gotoWorkspace,
   openAdvanced,
@@ -408,6 +410,7 @@ test.describe('a file that replaces the sound of an open window', () => {
     await startFrames(page).fill('4410');
     await replacePad2(page);
     await expect(startFrames(page)).toHaveValue('4410');
+    await expect(startFrames(page)).toBeFocused();
     await zoomDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(options.getByRole('combobox')).toHaveValue('gate');
     await options.getByRole('button', { name: 'Save', exact: true }).click();
@@ -426,6 +429,8 @@ test.describe('a file that replaces the sound of an open window', () => {
     await startFrames(page).fill('2205');
     await replacePad2(page);
     await expect(startFrames(page)).toHaveValue('2205');
+    // Trim is still open, so the focus is where it was there, not behind it.
+    await expect(startFrames(page)).toBeFocused();
     await zoomDialog(page).getByRole('button', { name: 'Save markers', exact: true }).click();
     await showMoved(page, name);
     await expect(range(page)).toHaveText(/^0\.050–/);
@@ -547,6 +552,34 @@ test.describe('another project that is opened closes', () => {
     });
 });
 
+test('another project that is opened gets no sounds that were cut for the one before', async ({
+  page,
+}) => {
+  await holdFile(page, 'other.zip');
+  await openDemoKit(page);
+  await openBackup(page, await backup(page));
+  await isHeld(page);
+  await openDrumSources(page);
+  const choosing = page.waitForEvent('filechooser');
+  await drumSource(page, 'Slice a recording').click();
+  const outside = tone('outside.wav');
+  // Silence before it, so that a beginning is heard.
+  outside.buffer.fill(0, 44, 44 + 4800);
+  await (await choosing).setFiles(outside);
+  const slicer = page.getByRole('dialog', { name: 'slice audio' }),
+    add = slicer.getByRole('button', { name: 'Add sounds to kit', exact: true });
+  await expect(add).toBeEnabled();
+  await letGo(page);
+  await expect(openedBackup(page)).toBeAttached();
+  await add.click();
+  await expect(slicer.getByRole('alert')).toHaveText(
+    /^Another project was opened\. These sounds were cut for the one before, so nothing was added\./,
+  );
+  await page.keyboard.press('Escape');
+  await expect(slicer).toHaveCount(0);
+  await expectDrumLoaded(page, 10);
+});
+
 test('another project that is opened ends the sound of a key that is held', async ({ page }) => {
   await page.addInitScript(() => {
     const { start, stop } = AudioBufferSourceNode.prototype;
@@ -638,6 +671,32 @@ test('a phone that is turned keeps the window of the table, what is set in it an
   await expect(
     drumSound(page).getByRole('combobox', { name: 'Play mode', exact: true }),
   ).toHaveValue('gate');
+});
+
+test.describe('a phone that is touched', () => {
+  test.use({ hasTouch: true });
+  for (const what of ['the button of the waveform', 'the waveform itself'])
+    test(`gives the focus back to that button when ${what} opened Trim and it was turned`, async ({
+      page,
+    }) => {
+      await openDemoKit(page);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await kitAction(page, 'Table');
+      const table = page.locator('.drum-sample-table'),
+        zoom = table.getByRole('button', { name: 'Zoom and edit waveform', exact: true }).first(),
+        waveform = table.locator('canvas').first();
+      await waveform.scrollIntoViewIfNeeded();
+      if (what === 'the waveform itself') await waveform.tap({ position: { x: 10, y: 15 } });
+      else await zoom.tap();
+      await expect(zoomDialog(page)).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(
+        page.getByRole('button', { name: 'tap to browse for audio file' }).first(),
+      ).toBeAttached();
+      await page.keyboard.press('Escape');
+      await expect(zoomDialog(page)).toBeHidden();
+      await expect(zoom).toBeFocused();
+    });
 });
 
 test('a sound that was added is chosen when its check closes, although others were refused', async ({

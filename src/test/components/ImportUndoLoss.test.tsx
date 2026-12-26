@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode } from 'react';
+import { StrictMode, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAudioImport, type AudioImportIntent } from '../../components/common/AudioImportContext';
 import { AudioImportProvider } from '../../components/common/AudioImportProvider';
@@ -15,7 +15,11 @@ import * as projectHistory from '../../utils/projectHistory';
 import { findOpenDialog } from '../fixtures/openDialog';
 import { applyWithoutUndo, undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 
-const mocked = vi.hoisted(() => ({ prepare: vi.fn() }));
+const mocked = vi.hoisted(() => ({ prepare: vi.fn(), hear: vi.fn() }));
+vi.mock('../../utils/noteSuggestion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../utils/noteSuggestion')>()),
+  suggestOriginalNote: mocked.hear,
+}));
 vi.mock('../../utils/audioImport', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../utils/audioImport')>();
   return { ...actual, prepareAudioImportFiles: mocked.prepare };
@@ -29,8 +33,15 @@ let intake: ReturnType<typeof useAudioImport>;
 function Probe() {
   context = { ...useAppContext(), ...useProjectHistory() };
   intake = useAudioImport();
+  useLayoutEffect(() => {
+    const press = onScreen;
+    onScreen = undefined;
+    press?.();
+  });
   return null;
 }
+/** Done once when the next change of the project is on the screen, before React runs its effects. */
+let onScreen: (() => void) | undefined;
 /** Reports the sizes of a real file without allocating them. */
 function sized(name: string, fileBytes: number, frames: number) {
   const audioBuffer = new AudioBuffer({ numberOfChannels: 1, length: 8, sampleRate: 44100 });
@@ -79,6 +90,7 @@ const project = (place: Place, mebibytes: number): AppAction => {
 };
 const small = sized('small.wav', 60, 8);
 beforeEach(() => {
+  mocked.hear.mockReset().mockResolvedValue(null);
   mocked.prepare.mockImplementation(async (records: { id: string; path: string }[]) => ({
     assets: records.map(({ id, path }) => ({
       id,
@@ -425,6 +437,38 @@ describe('cancelling an import', () => {
     expect(confirmButton()).not.toBeInTheDocument();
     const about = context.state.notifications.filter(({ type }) => type !== 'success');
     expect(about).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]);
+  });
+
+  it('is a yes also when a note is heard right before it is taken', async () => {
+    const user = setup('zone', 48);
+    let heard!: (note: null) => void;
+    // The file is listened to again each time that the question opens.
+    mocked.hear.mockReturnValue({
+      catch: () => ({ then: (tell: typeof heard) => (heard = tell) }),
+    });
+    await replaceLarge(user, 'zone');
+    await user.click(undoAgreement());
+    act(() => {
+      heard(null);
+      context.dispatch({ type: 'SET_SESSION_SAVE_STATUS', payload: { status: 'saving' } });
+      onScreen = () => confirmButton()!.click();
+    });
+    expect(large('zone').file).toBe(small.file);
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    expect(context.state.notifications).toMatchObject([{ title: 'audio imported' }]);
+  });
+
+  it('leads back to the files when the question is gone already', async () => {
+    const user = setup('zone', 48);
+    const { file } = large('zone');
+    await replaceLarge(user, 'zone');
+    const [{ operationId }] = context.state.undoQuestions!;
+    act(() => context.dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } }));
+    await applyWithoutUndo(user);
+    expect(large('zone').file).toBe(file);
+    expect(confirmButton()).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel import' })).toBeEnabled();
   });
 
   it('counts a yes only once, however often it is pressed', async () => {

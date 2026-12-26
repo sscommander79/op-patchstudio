@@ -1960,6 +1960,45 @@ describe('a pad that only an exported sound uses', () => {
     await user.click(within(question).getByRole('radio', { name: 'Choose empty pad' }));
     expect(within(question).getByRole('radio', { name: 'Choose empty pad' })).toBeChecked();
   });
+
+  describe('beside the sound that is shown on it', () => {
+    const both: typeof elsewhere = [[2, 'mine.wav', 800], ...elsewhere];
+
+    it('is not played when that one is to be replaced, and the reason stands beside Start', async () => {
+      const { user } = open(both, undefined, () => exportTo(2));
+      await choose(user);
+      await hear(user);
+      set('Number of pads', 3);
+      await user.click(screen.getByRole('radio', { name: /^Replace it/ }));
+      expect(screen.getByRole('radio', { name: /^Replace it/ })).toBeChecked();
+      expect(document.querySelector('[data-kit-unseen]')?.textContent).toMatch(reason);
+      expect(mapping()[1]).toMatch(/used by a sound that is shown elsewhere/);
+      await run(user, 2);
+      expect(notesOn()).toEqual([36, 38]);
+    });
+
+    it('is told with the recording when that happens before Add, and refused by Add', async () => {
+      const { user } = open(both);
+      await choose(user);
+      await hear(user);
+      set('Number of pads', 3);
+      await user.click(screen.getByRole('radio', { name: /^Replace it/ }));
+      await run(user, 3);
+      expect(row(37).queryByText(reason)).toBeNull();
+      exportTo(2);
+      expect(row(37).getByText(reason)).toBeVisible();
+      await user.click(addButton());
+      expect(alerts()).toEqual([expect.stringMatching(reason)]);
+      expect(context.state.drumSamples.filter((sample) => sample?.isLoaded)).toHaveLength(2);
+    });
+
+    it('cannot be replaced by one sound either', async () => {
+      open(both, { kind: 'drum', padIndex: 1 }, () => exportTo(2));
+      const question = screen.getByRole('group', { name: 'This pad cannot be used' });
+      expect(question.textContent).toMatch(/Pad 2, kick alt, is used by “elsewhere\.wav”/);
+      expect(within(question).queryByRole('radio', { name: 'Replace' })).toBeNull();
+    });
+  });
 });
 
 describe('takes for the same pad', () => {

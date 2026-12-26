@@ -57,10 +57,19 @@ export function usedUnseenText(samples: Places, pad: KnownPad): string | undefin
       : 'with the sounds without a pad';
   return `${capital(padNameAnd(pad))} is used by “${samples[place]!.name}”, which is shown ${shown}. Move or swap it; then it goes to the pad that is shown.`;
 }
-/** The same for a new sound that takes the place of the one that is shown on the pad, if one is. */
-export const replaceBlockedText = (samples: Places, pad: KnownPad) =>
+/**
+ * The same for a new sound that takes the place of the one that is shown on the pad, if one is.
+ * `together` are the pads whose sounds are replaced in the same change, so they use no pad after it.
+ */
+export const replaceBlockedText = (
+  samples: Places,
+  pad: KnownPad,
+  together: readonly number[] = [],
+) =>
   usedUnseenText(
-    samples.map((sample, index) => (index === pad.padIndex ? undefined : sample)),
+    samples.map((sample, index) =>
+      index === pad.padIndex || together.includes(index) ? undefined : sample,
+    ),
     pad,
   );
 /**

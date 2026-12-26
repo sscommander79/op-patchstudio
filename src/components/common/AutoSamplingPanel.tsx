@@ -34,13 +34,13 @@ import {
   standardNotes,
   type PadLayout,
 } from '../../utils/drumLayout';
-import { usedUnseenText } from '../../utils/drumPlaces';
 import {
   DRUM_PADS,
   drumRunNotes,
   drumRunResult,
   isPlayed,
   padAction,
+  padBlockedText,
   padSubject,
   padSound,
   planDrumRun,
@@ -1850,7 +1850,10 @@ export function AutoSamplingPanel(props: Props) {
               <>
                 {!problem && <p data-studio-range-summary>{drums ? kitPlan() : rangePlan()}</p>}
                 {kit?.rows.map((row) => {
-                  const text = drums && usedUnseenText(drums.pads, row);
+                  const text =
+                    drums &&
+                    row.action === 'unseen' &&
+                    padBlockedText(row, drums.pads, drums.decisions);
                   return (
                     text && (
                       <p key={row.padIndex} data-kit-unseen>

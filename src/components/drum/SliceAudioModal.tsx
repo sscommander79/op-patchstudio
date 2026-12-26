@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { AppState, DrumSample } from '../../context/AppContext';
+import { useProjectGeneration, type AppState, type DrumSample } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { readAudioMetadataFromArrayBuffer } from '../../utils/audioFormats';
 import { audioContextManager } from '../../utils/audioContext';
@@ -186,6 +186,10 @@ export function SliceAudioModal({
   const decisionPending = confirmAction !== null || replacement !== null || closeConfirm,
     mutationsDisabled = Boolean(busy) || decisionPending;
   openRef.current = isOpen;
+  // The sounds are cut for the project that is open now, until the window closes.
+  const projectGeneration = useProjectGeneration(),
+    cutFor = useRef<number | undefined>(undefined);
+  cutFor.current = isOpen ? (cutFor.current ?? projectGeneration) : undefined;
   const setSource = useCallback((value: SliceSource | null) => {
     sourceRef.current = value;
     setSourceState(value);
@@ -1067,7 +1071,7 @@ export function SliceAudioModal({
       const operationId = crypto.randomUUID();
       pendingCommitRef.current = operationId;
       setBusyValue('Adding sounds...');
-      onApply(operationId, prepared);
+      onApply(operationId, { ...prepared, projectGeneration: cutFor.current });
     } catch (reason) {
       if ((reason as Error).name !== 'AbortError')
         setError(reason instanceof Error ? reason.message : 'Could not add sounds');
