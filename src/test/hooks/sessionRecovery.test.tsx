@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
 import { useSessionManagement } from '../../hooks/useSessionManagement';
 import { SessionRestorationModal } from '../../components/common/SessionRestorationModal';
@@ -198,6 +198,79 @@ it.each([
     await vi.advanceTimersByTimeAsync(500);
   });
   expect(storage.saveSession).toHaveBeenCalledTimes(1);
+});
+describe('a save that is asked for while another one fails', () => {
+  /** Writes that go on until they are told how they end. */
+  const start = async () => {
+    const written: string[] = [],
+      ends: Array<(works: boolean) => void> = [];
+    vi.mocked(storage.saveSession).mockImplementation(
+      (state) =>
+        new Promise((resolve, reject) => {
+          written.push(state.drumSettings.presetName);
+          ends.push((works) =>
+            works ? resolve('current-session') : reject(new Error('quota full')),
+          );
+        }),
+    );
+    const { result } = setup();
+    await act(async () => {});
+    const pass = (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        }),
+      name = async (payload: string) => {
+        await act(async () => result.current.dispatch({ type: 'SET_DRUM_PRESET_NAME', payload }));
+        await pass(110);
+      };
+    await name('first');
+    expect(written).toEqual(['first']);
+    return {
+      written,
+      pass,
+      name,
+      end: (works: boolean) => act(async () => ends.at(-1)!(works)),
+      retry: () => act(async () => void result.current.saveSession()),
+      status: () => result.current.state.sessionSaveStatus,
+    };
+  };
+
+  it('is written once more for Retry', async () => {
+    const { written, retry, end, status, pass } = await start();
+    await retry();
+    await end(false);
+    expect(written).toEqual(['first', 'first']);
+    await end(true);
+    expect(status()).toBe('saved');
+    await pass(5000);
+    expect(written).toHaveLength(2);
+  });
+
+  it('is tried once for each request while the storage stays full, and then rests', async () => {
+    const { written, retry, end, status, pass } = await start();
+    await retry();
+    await end(false);
+    await end(false);
+    expect(status()).toBe('error');
+    await pass(5000);
+    expect(written).toHaveLength(2);
+    await retry();
+    await end(false);
+    await pass(5000);
+    expect(written).toHaveLength(3);
+    expect(status()).toBe('error');
+  });
+
+  it('writes an edit once the storage works', async () => {
+    const { written, name, end, status, pass } = await start();
+    await name('second');
+    await end(false);
+    expect(written).toEqual(['first', 'second']);
+    await end(true);
+    expect(status()).toBe('saved');
+    await pass(5000);
+    expect(written).toHaveLength(2);
+  });
 });
 it('a failed restore leaves the editor and saved recovery decision intact', async () => {
   vi.mocked(storage.getCurrentSession).mockResolvedValue(oldSession);

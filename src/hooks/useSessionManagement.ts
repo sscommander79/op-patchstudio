@@ -107,7 +107,7 @@ export function useSessionManagement() {
           // What was asked for meanwhile is written already, unless something was edited since.
           saveRequested.current = revision.current.number !== savingRevision;
         } catch (error) {
-          saveRequested.current = false;
+          // What was asked for meanwhile stays, and gives one more attempt.
           if (attempt === saveAttempt.current)
             dispatch({
               type: 'SET_SESSION_SAVE_STATUS',
