@@ -408,8 +408,12 @@ export function RecordingModal({
   resolutionRef.current = resolution;
   targetRootRef.current = targetRoot;
   targetUsedRef.current = targetUsed;
-  /** The pads that ticked takes go to by themselves, whose sounds are replaced together. */
-  const takenTogether = takes.flatMap(({ selected, pad }) => (selected && pad ? pad.padIndex : []));
+  const openedForPad =
+    target.kind === 'drum' && resolution !== 'choose-empty' ? target.padIndex : undefined;
+  /** The pads that all ticked takes go to, whose sounds are replaced together. */
+  const takenTogether = takes.flatMap(({ selected, pad }) =>
+    selected ? ((pad ? pad.padIndex : openedForPad) ?? []) : [],
+  );
   /** The pad is the place in the export of a sound that is shown elsewhere. */
   const targetUnseen =
     target.kind === 'drum' && target.padIndex !== undefined
@@ -428,9 +432,7 @@ export function RecordingModal({
             : false,
     [chosenZone, state.drumSamples, state.multisampleFiles, target, targetUnseen],
   );
-  const openedForPad =
-      target.kind === 'drum' && resolution !== 'choose-empty' ? target.padIndex : undefined,
-    openedForPadRef = useRef(openedForPad),
+  const openedForPadRef = useRef(openedForPad),
     padsNow =
       instrument === 'drum' ? padProblem(takes, state.drumSamples, openedForPad) : undefined;
   openedForPadRef.current = openedForPad;
@@ -1970,13 +1972,7 @@ export function RecordingModal({
                   whyNot={again?.whyNot}
                   destination={take.pad}
                   pads={state.drumSamples}
-                  together={[
-                    ...takenTogether,
-                    ...(openedForPad !== undefined &&
-                    takes.some((other) => other.selected && !other.pad)
-                      ? [openedForPad]
-                      : []),
-                  ]}
+                  together={takenTogether}
                   open={open}
                   playedNote={`${noteLabel(take.playedNote!)} (MIDI ${take.playedNote})`}
                   shared={takes.some(
@@ -2409,6 +2405,7 @@ export function RecordingModal({
                         pads: state.drumSamples,
                         firstPad: openedFor < DRUM_PADS ? openedFor : 0,
                         decisions: padDecisions,
+                        ticked: takenTogether,
                         onDecide: decideAboutPads,
                       }
                     : undefined
@@ -2440,14 +2437,13 @@ export function RecordingModal({
                     ? undefined
                     : 24 - zoneCount + (mayReplace && (!chosenZone || currentZone) ? 1 : 0)
                 }
-                reviewTakes={takes.map((take, index) => ({
+                reviewTakes={takes.map((take) => ({
                   id: take.id,
                   rootNote: take.rootNote,
                   sentNote: take.pad ? take.playedNote : take.sentNote,
                   padIndex: take.pad?.padIndex,
                   bytes: takeBytes(take),
                   selected: take.selected,
-                  position: reviewPosition(index),
                 }))}
                 appliedTakeIds={appliedTakeIds}
                 createCapture={makeAutomaticCapture}

@@ -4,7 +4,7 @@ import {
   saveDrumSettingsAsDefault,
   saveMultisampleSettingsAsDefault,
 } from '../../utils/defaultSettings';
-import { savePresetToLibrary, suggestPresetName } from '../../utils/libraryUtils';
+import { saveNamelessToLibrary, savePresetToLibrary } from '../../utils/libraryUtils';
 import { projectIdentity } from '../../utils/projectHistory';
 import { createProjectSnapshot } from '../../utils/projectSerialization';
 import {
@@ -181,37 +181,24 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
     setBusy('library');
     setMessage(null);
     const drum = instrument === 'drum',
-      given = settings.presetName.trim() ? undefined : await suggestPresetName(instrument),
-      presetName = given ?? settings.presetName;
-    const result = await savePresetToLibrary(
-      given === undefined
-        ? state
-        : {
-            ...state,
-            drumSettings: { ...state.drumSettings, ...(drum && { presetName }) },
-            multisampleSettings: { ...state.multisampleSettings, ...(!drum && { presetName }) },
-          },
-      presetName,
-      instrument,
-    );
+      given = settings.presetName,
+      result: { success: boolean; error?: string; name?: string } = given.trim()
+        ? await savePresetToLibrary(state, given, instrument)
+        : await saveNamelessToLibrary(state, instrument);
+    // Without the toolbar nobody sees what became of it, and the project may be another one.
+    if (!mounted.current) return;
     setBusy(null);
-    // The project gets the name, as with a download, unless it is another one or has a name by now.
-    const now = currentState.current;
-    if (
-      given !== undefined &&
-      result.success &&
-      now.projectGeneration === state.projectGeneration &&
-      !(drum ? now.drumSettings : now.multisampleSettings).presetName.trim()
-    )
+    if (result.success && result.name !== undefined)
       dispatch({
         type: drum ? 'SET_DRUM_PRESET_NAME' : 'SET_MULTISAMPLE_PRESET_NAME',
-        payload: presetName,
+        payload: result.name,
+        projectGeneration: state.projectGeneration ?? 0,
       });
     setMessage(
       result.success
         ? {
             kind: 'status',
-            text: `Saved ${drum ? 'drum kit' : 'playable instrument'} “${presetName}” to the library in this browser.`,
+            text: `Saved ${drum ? 'drum kit' : 'playable instrument'} “${result.name ?? given}” to the library in this browser.`,
           }
         : { kind: 'error', text: result.error ?? 'Could not save to the library.' },
     );

@@ -59,8 +59,17 @@ describe('the plan of a drum run', () => {
       /^5 pads from pad 21 would go past pad 24, the last one, so there is no pad for MIDI 40\. Record at most 4, or start at a lower pad\.$/,
     ],
     [{ firstPad: 20, count: 8 }, /no pad for MIDI 40 to 43\. Record at most 4/],
-    // The notes end before the pads do.
-    [{ firstNote: 126, firstPad: 20, count: 8 }, /pad 24, the last one\. Record at most 4/],
+    // Both end, so what is advised has to fit both.
+    [
+      { firstNote: 126, firstPad: 20, count: 8 },
+      /^8 pads from pad 21 would go past pad 24, the last one, and 8 notes from MIDI 126 past MIDI 127, the highest note\. Record at most 2, or start at a lower pad and a lower note\.$/,
+    ],
+    [{ firstNote: 120, firstPad: 20, count: 9 }, /past pad 24.*past MIDI 127.*at most 4/],
+    // Only the pads end, although fewer than 24 notes are left.
+    [
+      { firstNote: 120, firstPad: 20, count: 6 },
+      /MIDI 124 to 125\. Record at most 4, or start at a lower pad\.$/,
+    ],
     [{ firstNote: 120, count: 9 }, /past MIDI 127.*at most 8/],
     [{ count: 25 }, /1 to 24/],
     [{ count: 0 }, /1 to 24/],

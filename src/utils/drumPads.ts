@@ -252,10 +252,14 @@ export function planDrumRun(
   if (!whole(count, 1, DRUM_PADS))
     return refuse(`The number of pads must be a whole number from 1 to ${DRUM_PADS}.`);
   const without = firstNote + DRUM_PADS - firstPad,
-    lastNote = Math.min(127, firstNote + count - 1);
+    lastNote = firstNote + count - 1;
+  if (firstPad + count > DRUM_PADS && firstNote + count > 128)
+    return refuse(
+      `${count} pads from pad ${firstPad + 1} would go past pad ${DRUM_PADS}, the last one, and ${count} notes from MIDI ${firstNote} past MIDI 127, the highest note. Record at most ${Math.min(DRUM_PADS - firstPad, 128 - firstNote)}, or start at a lower pad and a lower note.`,
+    );
   if (firstPad + count > DRUM_PADS)
     return refuse(
-      `${count} pads from pad ${firstPad + 1} would go past pad ${DRUM_PADS}, the last one${without > lastNote ? '' : `, so there is no pad for MIDI ${without}${lastNote > without ? ` to ${lastNote}` : ''}`}. Record at most ${DRUM_PADS - firstPad}, or start at a lower pad.`,
+      `${count} pads from pad ${firstPad + 1} would go past pad ${DRUM_PADS}, the last one, so there is no pad for MIDI ${without}${lastNote > without ? ` to ${lastNote}` : ''}. Record at most ${DRUM_PADS - firstPad}, or start at a lower pad.`,
     );
   if (firstNote + count > 128)
     return refuse(

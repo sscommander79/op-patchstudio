@@ -35,17 +35,17 @@ export function PadTake({
 }) {
   const { padIndex } = destination,
     sound = padSound(pads, padIndex),
-    unseen = whyNot ?? replaceBlockedText(pads, destination, together),
+    unseen = replaceBlockedText(pads, destination, together),
     conflict = padConflict(onPadsNow(destination, pads), pads, together);
   return (
     <div
       className="studio-pad-take"
       data-pad-take={padIndex + 1}
-      hidden={!open && !sound && !unseen && !shared}
+      hidden={!open && !sound && !whyNot && !unseen && !shared}
     >
       <p id={id}>
         <strong>{capital(padName(destination))}</strong>, recorded from {playedNote}.{' '}
-        {unseen ?? (!sound && 'The pad is empty.')}
+        {whyNot ?? unseen ?? (!sound && 'The pad is empty.')}
       </p>
       {sound && (
         <>

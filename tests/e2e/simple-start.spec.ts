@@ -54,7 +54,8 @@ function wav(name: string, pitches: number[], seconds = 0.4) {
 const focusNow = (page: Page) =>
   page.evaluate(() => {
     const element = document.activeElement;
-    if (!element || element === document.body) return { what: 'the page', lost: true, seen: false };
+    if (!element || element === document.body)
+      return { what: 'the page', lost: true, seen: false, isHeading: false };
     const box = element.getBoundingClientRect(),
       // The mark can also be on the label or the card around a small control.
       marked = [element, element.parentElement!, element.nextElementSibling ?? element].some(
@@ -66,6 +67,8 @@ const focusNow = (page: Page) =>
     return {
       what: `${element.tagName} “${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 50)}”`,
       lost: false,
+      // It is told to a screen reader, and takes no key, so it may have the focus without a mark.
+      isHeading: /^H[1-6]$/.test(element.tagName),
       seen:
         marked && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth,
     };
@@ -93,6 +96,16 @@ class Person {
     }
     await this.reach(control);
     await this.page.keyboard.press(key);
+    // Also where the press has led to.
+    await expect
+      .poll(
+        async () => {
+          const { seen, isHeading, what } = await focusNow(this.page);
+          return seen || isHeading ? 'seen' : what;
+        },
+        { message: 'the focus can be seen after the press', timeout: 10_000 },
+      )
+      .toBe('seen');
   }
   /** Chooses from a list. */
   async choose(list: Locator, option: string) {
@@ -183,6 +196,23 @@ async function download(person: Person) {
 }
 const kit = (page: Page, count: number) =>
   page.getByRole('region', { name: `Drum pad instrument, ${count} of 24 loaded` });
+const nameField = (page: Page) =>
+  page.getByRole('textbox', { name: 'Instrument name', exact: true });
+/** What the instrument that is open has: its recordings from the lowest, by name, and the key of each. */
+async function hasRecordings(page: Page, recordings: [name: string, key: string][]) {
+  await expect(
+    page.getByRole('region', {
+      name: new RegExp(`^Multisample instrument, ${recordings.length} `),
+    }),
+  ).toBeVisible(OPENING);
+  await expect(page.getByLabel('Selected recording').locator('option')).toHaveText(
+    // The list begins with the highest, and shows the ending of the file as well.
+    [...recordings].reverse().map(([name, key]) => new RegExp(`^${name}\\.\\w+ · ${key}$`)),
+  );
+  await isClosed(page);
+}
+/** The notes that the app plays when nothing is changed. */
+const NOTES = ['C2', 'F#2', 'C3', 'F#3', 'C4'].map((note): [string, string] => [note, note]);
 const openKit = (person: Person) =>
   person.press(person.page.getByRole('button', { name: 'Open kit', exact: true }));
 const chooseSource = (person: Person) =>
@@ -230,6 +260,7 @@ for (const width of [1280, 390])
         await person.press(addButton(dialog));
         await expect(dialog).toBeHidden();
         await expect(kit(page, 24)).toBeVisible(OPENING);
+        await isClosed(page);
         expect(person.count).toBe(9);
       });
 
@@ -244,6 +275,7 @@ for (const width of [1280, 390])
         await isClosed(dialog);
         await person.press(dialog.getByRole('button', { name: 'Add sounds to kit' }));
         await expect(kit(page, 3)).toBeVisible(OPENING);
+        await isClosed(page);
         expect(person.count).toBe(3);
       });
 
@@ -262,7 +294,12 @@ for (const width of [1280, 390])
         await isClosed(dialog, 0);
         await person.press(dialog.getByRole('button', { name: ADD_SOUNDS }));
         await expect(dialog).toBeHidden();
-        await isClosed(page);
+        await hasRecordings(page, [
+          ['Bass 48', 'C2'],
+          ['Bass 55', 'G2'],
+          ['Bass 60', 'C3'],
+          ['Bass 67', 'G3'],
+        ]);
         await download(person);
         expect(person.count).toBe(5);
       });
@@ -280,9 +317,7 @@ for (const width of [1280, 390])
         await expect(addButton(dialog)).toBeEnabled(RECORDING);
         await person.press(addButton(dialog));
         await expect(dialog).toBeHidden();
-        await expect(
-          page.getByRole('region', { name: /^Multisample instrument, [1-9]/ }),
-        ).toBeVisible(OPENING);
+        await hasRecordings(page, NOTES);
         expect(person.count).toBe(9);
       });
 
@@ -313,9 +348,8 @@ for (const width of [1280, 390])
         const before = person.count;
         await person.press(page.getByRole('button', { name: 'Library', exact: true }));
         await person.press(page.getByRole('button', { name: 'Load Bass', exact: true }));
-        await expect(
-          page.getByRole('region', { name: /^Multisample instrument, [1-9]/ }),
-        ).toBeVisible(OPENING);
+        await hasRecordings(page, NOTES);
+        await expect(nameField(page)).toHaveValue('Bass');
         expect(person.count - before).toBe(2);
       });
 
