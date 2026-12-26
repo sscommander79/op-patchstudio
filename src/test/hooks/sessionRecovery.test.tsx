@@ -144,6 +144,37 @@ it('an older save completion cannot mark newer edits saved', async () => {
   expect(savedNames).toEqual(['newer edit']);
   expect(result.current.state.sessionSaveStatus).toBe('saved');
 });
+it.each([
+  // How long each write takes, and when the second name is typed. The pause of autosave is 100 ms.
+  ['during the pause after an edit', 60, 150],
+  ['while the next write runs', 150, 200],
+])('writes a state once when a write ends %s', async (_, takes, editAt) => {
+  const written: string[] = [];
+  vi.mocked(storage.saveSession).mockImplementation(
+    (state) =>
+      new Promise((done) => {
+        written.push(state.drumSettings.presetName);
+        setTimeout(() => done('current-session'), takes);
+      }),
+  );
+  const { result } = setup();
+  await act(async () => {});
+  const name = (payload: string) =>
+    act(async () => result.current.dispatch({ type: 'SET_DRUM_PRESET_NAME', payload }));
+  await name('first');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(editAt);
+  });
+  expect(written).toEqual(['first']);
+  await name('second');
+  for (let step = 0; step < 50; step += 1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+  expect(written).toEqual(['first', 'second']);
+  expect(result.current.state.sessionSaveStatus).toBe('saved');
+  expect(result.current.state.sessionLastSavedAt).toBeTypeOf('number');
+});
 it('a failed restore leaves the editor and saved recovery decision intact', async () => {
   vi.mocked(storage.getCurrentSession).mockResolvedValue(oldSession);
   vi.mocked(storage.restoreSession).mockRejectedValue(new Error('missing audio'));
