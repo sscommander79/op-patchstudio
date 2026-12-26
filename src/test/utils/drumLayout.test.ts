@@ -74,12 +74,11 @@ describe('the pads of the OP-XY', () => {
     expect(namedPad(8)).toBe('pad 9, closed hi-hat');
   });
 
-  it('are found by the markers of an OP-1 kit as before', () => {
-    for (const { name } of DRUM_LAYOUT)
-      expect(extractKeyIndexFromMarker(-1, name.toUpperCase())).toBe(
-        // The first name that is contained decides, also for "kick alt".
-        DRUM_LAYOUT.findIndex((other) => name.includes(other.name)),
-      );
+  it('are found by the markers of an OP-1 kit, each by its own whole name', () => {
+    // Also “kick alt”, which contains “kick”.
+    DRUM_LAYOUT.forEach(({ name }, padIndex) =>
+      expect(extractKeyIndexFromMarker(-1, name.toUpperCase())).toBe(padIndex),
+    );
     expect(extractKeyIndexFromMarker(-1, 'something else')).toBeNull();
   });
 });
