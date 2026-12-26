@@ -515,15 +515,15 @@ function LegacyRootsHarness({ instrument }: { instrument: 'drum' | 'multisample'
   );
 }
 
-/** Opens a project without any sounds, as a backup that finishes opening does. */
-function OtherProject() {
+/** Opens a project without any sounds, or with these, as a backup that finishes opening does. */
+function OtherProject({ multisampleFiles = [] }: { multisampleFiles?: MultisampleFile[] }) {
   const { dispatch } = useAppContext();
   return (
     <button
       onClick={() =>
         dispatch({
           type: 'RESTORE_SESSION',
-          payload: { ...initialState } as unknown as Extract<
+          payload: { ...initialState, multisampleFiles } as unknown as Extract<
             AppAction,
             { type: 'RESTORE_SESSION' }
           >['payload'],
@@ -1520,7 +1520,11 @@ describe('RecordingModal review workflow', () => {
     enableError = 'Microphone permission was denied.';
     await user.click(screen.getByRole('button', { name: 'Record first note only' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Microphone permission was denied.');
-    expect(await screen.findByRole('button', { name: /^Record missing .*48/ })).toBeEnabled();
+    // No note was played, so none is missing, and the same button records it.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Record first note only' })).toBeEnabled(),
+    );
+    expect(screen.queryByRole('button', { name: /^Record missing/ })).toBeNull();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
   });
@@ -2156,4 +2160,35 @@ describe('RecordingModal review workflow', () => {
       expect(nameField('take-1')).toHaveValue('Recording 1');
     },
   );
+
+  it('gives that as the reason when a full one opens while the recordings are added', async () => {
+    const user = userEvent.setup(),
+      audioBuffer = new OriginalAudioContext().createBuffer(1, 2, 8_000),
+      full = Array.from({ length: 24 }, (_, rootNote) => ({
+        ...({} as MultisampleFile),
+        file: new File(['x'], `${rootNote}.wav`),
+        audioBuffer,
+        name: `${rootNote}.wav`,
+        isLoaded: true,
+        rootNote,
+        inPoint: 0,
+        outPoint: audioBuffer.duration,
+      }));
+    capturedTone = true;
+    render(
+      <AppContextProvider>
+        <OtherProject multisampleFiles={full} />
+        <Recorder instrument="multisample" target={{ kind: 'multisample' }} start="one" />
+      </AppContextProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    await user.click(connectInput());
+    await user.click(await screen.findByRole('button', { name: /Yes, assign to A/ }));
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+    fireEvent.click(screen.getByText('Open another project'));
+    expect(
+      await screen.findByText(/^Another project was opened, so nothing was added/),
+    ).toBeVisible();
+    expect(nameField('take-1')).toBeInTheDocument();
+  });
 });

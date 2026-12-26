@@ -25,6 +25,7 @@ import {
 import { InputLevel } from '../../audio/recording/inputLevel';
 import { closeContext } from '../../audio/recording/closeContext';
 import {
+  OTHER_PROJECT_OPENED,
   prepareRecordingApplication,
   placesForTakes,
   proposeUnusedRootNotes,
@@ -1542,6 +1543,12 @@ export function RecordingModal({
     await stop();
     if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
       return;
+    // Whatever has no place in another project says nothing about these recordings.
+    if ((stateRef.current.projectGeneration ?? 0) !== projectGeneration) {
+      setApplying(false);
+      showRefusal(OTHER_PROJECT_OPENED);
+      return;
+    }
     const effective: RecordingTarget =
       target.kind === 'drum'
         ? resolution === 'choose-empty' || selected.every((take) => take.pad)
@@ -1966,6 +1973,7 @@ export function RecordingModal({
                   Record again
                 </button>
               )}
+              {again?.whyNot && !take.pad && <p id={`take-pad-${take.id}`}>{again.whyNot}</p>}
               {take.pad && (
                 <PadTake
                   id={`take-pad-${take.id}`}

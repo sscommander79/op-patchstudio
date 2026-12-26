@@ -90,13 +90,18 @@ class Person {
       // One of them takes the focus for all, and the arrows go round.
       const name = await control.getAttribute('name');
       await this.reach(this.page.locator(`input[type="radio"][name="${name}"]:checked`));
-      for (let more = 5; more && !(await control.isChecked()); more -= 1)
+      for (let more = 5; more && !(await control.isChecked()); more -= 1) {
         await this.page.keyboard.press('ArrowDown');
+        await this.sees();
+      }
       return expect(control).toBeChecked();
     }
     await this.reach(control);
     await this.page.keyboard.press(key);
-    // Also where the press has led to.
+    await this.sees();
+  }
+  /** The focus is somewhere, also where the last press has led to. */
+  private async sees() {
     await expect
       .poll(
         async () => {

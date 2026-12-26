@@ -215,6 +215,53 @@ describe('AutoSamplingPanel', () => {
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
   });
 
+  it('keeps the run of each note when notes of two runs are recorded again', async () => {
+    const route = {
+      audioDeviceId: '',
+      outputId: 'virtual',
+      pads: 1,
+      layout: { inOrder: true },
+      settings: usual,
+    };
+    vi.mocked(localStorage.getItem).mockReturnValue(
+      JSON.stringify({
+        profile: 'custom',
+        routes: { custom: route, 'nina-digitakt': route, ableton: route },
+      }),
+    );
+    const user = userEvent.setup(),
+      onTake = vi.fn();
+    render(
+      <AutoSamplingPanel
+        onAuditionCheck={async () => true}
+        audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
+        disabled={false}
+        retainedCount={0}
+        retainedBytes={0}
+        existingRoots={[]}
+        drums={{ pads: [], firstPad: 0, decisions: [], ticked: [], onDecide: vi.fn() }}
+        createCapture={recorder((number) => number === 2 || number === 3)}
+        onTake={onTake}
+        onRunningChange={vi.fn()}
+      />,
+    );
+    await user.click(connectRoute());
+    await hearTestNote(user);
+    openAdvanced();
+    await user.click(startAutomatic());
+    await screen.findByRole('button', { name: 'Record the silent note again' });
+    fireEvent.change(screen.getByLabelText('First pad'), { target: { value: '2' } });
+    await user.click(startAutomatic());
+    await user.click(
+      await screen.findByRole('button', { name: 'Record the 2 silent notes again' }),
+    );
+    await waitFor(() => expect(onTake).toHaveBeenCalledTimes(2));
+    const [first, second] = onTake.mock.calls.map(([{ run }]) => run as number);
+    expect(second).toBe(first + 1);
+  });
+
   it('denies a busy autosampling output without creating a capture or sending MIDI', async () => {
     const competingLease = midiRoutes.acquire('virtual', 'stem-capture')!;
     const createCapture = vi.fn();
@@ -1260,7 +1307,10 @@ describe('AutoSamplingPanel', () => {
     expect(midiRoutes.current('virtual')).toBeUndefined();
     // With another channel it could be another sound.
     fireEvent.change(screen.getByLabelText('MIDI channel'), { target: { value: '2' } });
-    expect(again()).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Record MIDI note 48 again' })).toBeNull();
+    expect(
+      screen.getByText(/^Still open: 1 note on Synthetic MIDI output, MIDI channel 1\./),
+    ).toBeVisible();
   });
 
   it('brings all three setups back whole', async () => {

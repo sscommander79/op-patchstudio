@@ -56,6 +56,8 @@ let sequence = 0;
 let hold: Promise<void> | undefined;
 /** What the input says when it is opened, which is when it is known how much space takes need. */
 let inputRate: number;
+/** Why the input does not open. */
+let inputError: string | undefined;
 /** Each note has a length of its own, by which it is recognised in the export. */
 const framesOf = (note: number) => 4_000 + note;
 const isNoteOn = ([status]: number[]) => (status & 0xf0) === 0x90;
@@ -87,6 +89,10 @@ vi.mock('../../audio/recording/captureSession', () => ({
     }
     async enableInput(deviceId: string, admit?: (sampleRate: number) => boolean) {
       devicesUsed.push(deviceId);
+      if (inputError) {
+        this.deps.onError?.(inputError);
+        return false;
+      }
       if (admit && !admit(inputRate)) return false;
       this.set('monitoring');
       return true;
@@ -317,6 +323,7 @@ beforeEach(() => {
   clipped = new Set();
   hold = undefined;
   inputRate = RATE;
+  inputError = undefined;
   onPrepared = undefined;
   sequence = 0;
   devicesUsed.length = 0;
@@ -465,6 +472,11 @@ describe('recording a drum kit', () => {
   it.each([
     ['notes past 127', { 'First note': 120, 'Number of pads': 9 }, /MIDI 127/],
     ['pads past 24', { 'First pad': 20, 'Number of pads': 6 }, /past pad 24/],
+    [
+      'pads and notes past both',
+      { 'First pad': 21, 'First note': 126, 'Number of pads': 8 },
+      /past pad 24, .* past MIDI 127, .*Record at most 2, /,
+    ],
   ])('refuses %s before a message is sent, and stops saying so', async (_, values, message) => {
     const { user } = await openKit(4);
     for (const [label, value] of Object.entries(values)) set(label, value);
@@ -1333,6 +1345,62 @@ describe('silent and unfinished notes', () => {
     await user.click(start());
     await finished(2);
     expect(silentPads()).toBe('');
+  });
+
+  it('of two instruments are never in one button, and stay when that could not start', async () => {
+    const { user } = await openKit(14),
+      record = (count: number) => button(`Record the ${count} silent notes again`),
+      heard = (note: number) =>
+        (silent = new Set(
+          Array.from({ length: 24 }, (_, at) => 36 + at).filter((n) => n !== note),
+        ));
+    heard(36);
+    await run(user, 1);
+    set('MIDI channel', 2);
+    await hear(user);
+    heard(37);
+    await run(user, 2);
+    silent = new Set();
+    midi.outputs[0].send.mockClear();
+    inputError = 'The input did not open.';
+    await user.click(record(13));
+    await finished(2);
+    expect(alerts()).toEqual(['The input did not open.']);
+    // A new kit that did not begin takes nothing from them either, and leaves nothing unfinished.
+    await user.click(start());
+    await finished(2);
+    expect(screen.queryByRole('region', { name: 'Unfinished notes' })).toBeNull();
+    expect(notesOn()).toEqual([]);
+    inputError = undefined;
+    await user.click(record(13));
+    await finished(15);
+    expect(notesOn()).toHaveLength(13);
+    expect(silentPads()).toBe('');
+    set('MIDI channel', 1);
+    expect(record(13)).toBeInTheDocument();
+  });
+
+  it('are not the advice when the run was stopped, although a pad is kept since', async () => {
+    silent = new Set([36]);
+    const { user } = await openKit(2);
+    let go = () => {};
+    const wait = () => (hold = new Promise((resolve) => (go = resolve)));
+    void wait();
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([36]));
+    const goOn = go;
+    void wait();
+    goOn();
+    await waitFor(() => expect(notesOn()).toEqual([36, 37]));
+    await user.click(button('Stop recording'));
+    go();
+    await finished(0);
+    expect(silentPads()).toMatch(/pad 1, /);
+    expect(silentPads()).not.toMatch(/No note was heard at all/);
+    load(2, 'late.wav', 900);
+    await user.click(screen.getByRole('radio', { name: /^Keep/ }));
+    expect(screen.queryByRole('region', { name: 'Unfinished notes' })).toBeNull();
+    expect(silentPads()).not.toMatch(/No note was heard at all/);
   });
 
   it('are that advice again when nothing was heard the second time either', async () => {
@@ -2955,7 +3023,11 @@ describe('the keyboard focus', () => {
       'status',
     );
     button('Record the silent note again').focus();
+    later();
     await user.keyboard('{Enter}');
+    // It takes as long as its sound would, and its button is gone from the note on.
+    await waitFor(() => expect(silentPads()).toBe(''));
+    go();
     // Nothing came of it, so the sound is to be looked at first.
     await waitFor(() => expect(button('Play a test note')).toHaveFocus());
   });
